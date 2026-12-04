@@ -368,6 +368,23 @@ test('teamTotals adds up everyone and counts every held card', () => {
   assert.deepEqual(plain(RC.teamTotals([], [], T)), { held: 0, callbacks: 0, calls: 0, won: 0, pending: 0, lost: 0, rate: null });
 });
 
+// ---------- Dashboard team table: what's on each person's plate right now ----------
+test('withHeld joins held figures on staff_id', () => {
+  const rows = RC.withHeld([{ staff_id: 'a' }, { staff_id: 'b' }],
+    [{ staff_id: 'b', refreshers: 7, not_called: 3 }, { staff_id: 'a', refreshers: 2, not_called: 0 }]);
+  assert.deepEqual(plain(rows), [{ staff_id: 'a', refreshers_held: 2, not_called_held: 0 },
+                                 { staff_id: 'b', refreshers_held: 7, not_called_held: 3 }]);
+});
+
+test('withHeld: someone with no held row shows 0', () => {
+  assert.deepEqual(plain(RC.withHeld([{ staff_id: 'a' }], [])), [{ staff_id: 'a', refreshers_held: 0, not_called_held: 0 }]);
+});
+
+test('withHeld: a failed call leaves both blank', () => {
+  assert.deepEqual(plain(RC.withHeld([{ staff_id: 'a', won: 2, full_name: 'Al' }], null)),
+    [{ staff_id: 'a', won: 2, full_name: 'Al', refreshers_held: null, not_called_held: null }]);
+});
+
 // ---------- Call-backs list ----------
 test('callbackList buckets the holder\'s call-backs and skips leftovers, unheld and finished cards', () => {
   const c = (key, o) => card({ card_key: key, target_name: key, claimed_by: 'me', claimed_at: '2026-11-01T00:00:00Z', ...o });

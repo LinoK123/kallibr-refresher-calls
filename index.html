@@ -836,6 +836,17 @@ const RC = (() => {
     return null;
   }
   const fmtRate = (x) => (x === null || x === undefined || x === '' ? '–' : `${Math.round(Number(x) * 100)}%`);
+  // Dashboard team table: each person's refreshers held right now and how many are still Not called
+  // (held_refreshers rows), joined on staff_id. null heldRows (the call failed) leaves both blank.
+  function withHeld(statsRows, heldRows) {
+    const held = new Map((heldRows || []).map((h) => [h.staff_id, h]));
+    return statsRows.map((r) => {
+      const h = held.get(r.staff_id);
+      return { ...r,
+        refreshers_held: heldRows ? (h ? Number(h.refreshers) : 0) : null,
+        not_called_held: heldRows ? (h ? Number(h.not_called) : 0) : null };
+    });
+  }
 
   // ---- People page ----
   const dayNo = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 86400000;
@@ -953,7 +964,7 @@ const RC = (() => {
   return { PROFILE_URL, profileUrl, esc, sydneyToday, cleanCode, authLinkError, signInError, fmtMonth, fmtDate, fmtDateTime, dueLabel, sortQueue, filterCards,
            queueCards, assignedCards, myCards, heldCards, callbackDue, skippedNotice, staleBanner, OUTCOMES, STATUS_BADGE, outcomeLabel, isOpen, groupLines,
            filterGroups, sortGroups, cardSummary, emailTable,
-           buildOutcomes, validateCallLog, logWording, SEGMENTS, cohortChart, kpis, periodStart, fmtRate,
+           buildOutcomes, validateCallLog, logWording, SEGMENTS, cohortChart, kpis, periodStart, fmtRate, withHeld,
            weekStarts, weeklySeries, personTiles, teamComparison, teamTotals, sortCards, nextSort, callbackList, fmtWeekday, pageOf,
            _sydneyParts: sydneyParts, _byQueueOrder: byQueueOrder };
 })();
@@ -1605,7 +1616,7 @@ async function renderDashboard() {
         <div style="position:relative;height:320px"><canvas id="cohort-chart" aria-label="Refreshers by month of last course, stacked by outcome" role="img"></canvas></div>
       </div>
       <div class="card">
-        <div class="card-head"><div><div class="card-title">Team</div><div class="card-subtitle">Cards taken, calls logged and results per team member</div></div>
+        <div class="card-head"><div><div class="card-title">Team</div><div class="card-subtitle">Cards taken, calls logged and results per team member. Refreshers held and Not called are right now, whatever the period.</div></div>
           <div id="period-toggle"></div></div>
         <div id="team-table"></div>
       </div>`;
@@ -1659,16 +1670,22 @@ async function drawTeam() {
   $('period-toggle').innerHTML = segButtons('period', [['week', 'This week'], ['month', 'This month'], ['all', 'All time']], DASH.period);
   const from = RC.periodStart(DASH.period, today());
   const ticket = (DASH.teamTicket = (DASH.teamTicket || 0) + 1);
-  const { data, error } = await S.sb.rpc('team_stats', { p_from: from });
+  // Refreshers held and Not called are right now (no period); if they can't load, they show "–".
+  const [{ data, error }, held] = await Promise.all([
+    S.sb.rpc('team_stats', { p_from: from }),
+    S.sb.rpc('held_refreshers').then((r) => (r.error ? null : r.data), () => null),
+  ]);
   if (ticket !== DASH.teamTicket) return;
   if (error) { $('team-table').innerHTML = errorBanner(friendlyError(error)); return; }
   if (!data.length) { $('team-table').innerHTML = '<div class="muted">No active team members yet.</div>'; return; }
+  const n = (x) => esc(x === null || x === undefined ? '–' : x);
   $('team-table').innerHTML = `<div class="table-wrap"><div class="table-scroll"><table class="table num-centre">
-    <thead><tr><th>Team member</th><th class="num">Cards taken</th><th class="num">Calls logged</th><th class="num">Pending</th>
-      <th class="num">Won</th><th class="num">Lost</th><th class="num">Win rate</th></tr></thead>
-    <tbody>${data.map((r) => `<tr><td class="cell-name">${esc(r.full_name)}</td><td class="num">${esc(r.cards_taken)}</td>
+    <thead><tr><th>Team member</th><th class="num">Cards taken</th><th class="num">Refreshers held</th><th class="num">Not called</th>
+      <th class="num">Calls logged</th><th class="num">Pending</th><th class="num">Won</th><th class="num">Lost</th></tr></thead>
+    <tbody>${RC.withHeld(data, held).map((r) => `<tr><td class="cell-name">${esc(r.full_name)}</td><td class="num">${esc(r.cards_taken)}</td>
+      <td class="num">${n(r.refreshers_held)}</td><td class="num">${n(r.not_called_held)}</td>
       <td class="num">${esc(r.calls_logged)}</td><td class="num">${esc(r.pending)}</td><td class="num">${esc(r.won)}</td>
-      <td class="num">${esc(r.lost)}</td><td class="num">${esc(RC.fmtRate(r.win_rate))}</td></tr>`).join('')}</tbody>
+      <td class="num">${esc(r.lost)}</td></tr>`).join('')}</tbody>
   </table></div></div>`;
 }
 

@@ -17,10 +17,10 @@ A shared call list for Kallibr staff to ring bookers about overdue and upcoming 
 - **Monday email:** each team member with overdue call-backs or call-backs due this week gets one email listing them. It comes from the nightly push on the first run of each week, normally Monday morning (see "Call-back emails" below).
 - **Card:** ring the booker, pick an outcome per refresher (or "Apply one outcome to all"), add notes and an optional call-back date, then **Save Call Log**.
   If they got back to you another way, such as by email, choose **How → ✉️ No call (email or other)** first; the button becomes **Save Update**. It sets the outcomes the same way and shows in the card's history tagged "✉️ No call", but it doesn't count as a call logged. It still counts as work on the card: it keeps a take in **Cards taken**, and a booking after it is credited to you.
-- **Dashboard:** totals, the team table (this week, this month, all time) and progress by month of each student's last course.
+- **Dashboard:** totals, the team table (this week, this month, all time) and progress by month of each student's last course. The team table's **Refreshers held** and **Not called** are what's on each person's cards right now (refreshers in the 3-year window, any status, and how many nobody has rung about yet), whatever period is chosen.
 - **People:** any team member's progress, opening on you. **All team members** shows the whole team together, including who holds each card and who won each refresher. It shows:
   - cards held and call-backs due, right now;
-  - calls, wins, pending, lost and win rate for the chosen period (the same figures as the Dashboard's team table);
+  - calls, wins, pending, lost and win rate for the chosen period (the same figures as the Dashboard's team table, which leaves out win rate);
   - calls and wins per week over the last 12 weeks;
   - their open cards and recent wins;
   - a team comparison chart.

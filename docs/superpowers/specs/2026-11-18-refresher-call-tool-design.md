@@ -185,7 +185,7 @@ Every night, for each line that is not already won, the push looks for a real bo
 ### 5.8 Dashboard
 
 - **KPI row:** total refreshers, not called, pending, won, lost. "Booked without a call" shown as a sub-figure under won.
-- **Team table:** per staff member: cards taken, calls logged, refreshers pending, won, lost, and win rate. A toggle switches between this week, this month and all time.
+- **Team table:** per staff member: cards taken, refreshers held and not called (right now, whatever the period), calls logged, refreshers pending, won and lost. A toggle switches between this week, this month and all time. *(4 Dec 2026, owner's request: win rate removed from this table and the two right-now columns added; see `2026-12-04-held-refreshers-design.md`.)*
 - **Cohort chart:** vertical stacked bars. One bar per month of last-done date; height = number of refreshers; segments = won, booked without a call, lost, pending, not called. Filters for refresher type and state. Colours follow the design kit's semantic meanings (green won, red/rose lost, amber/peach pending, neutral not called).
 - The dashboard counts refreshers (lines), not people.
 - A footer line shows when the list was last updated, with a warning banner if the last successful push is more than 36 hours old.
