@@ -13,7 +13,7 @@ The owner wants the Dashboard's team table to show what's on each person's plate
 - **Goals:**
   - Win rate comes off the Dashboard team table.
   - Two columns go straight after **Cards taken**:
-    - **Refreshers held:** every refresher on the cards the person holds now, still within the 3-year window. That includes ones already won or lost on those cards.
+    - **Refreshers held:** every refresher on the cards the person holds now, still within the 3-year window. That includes ones already won or lost on those cards. *(Changed the same day at the owner's request, migration `0012`: a held card with nothing open, so hidden from every list, isn't counted.)*
     - **Not called:** how many of those are still Not called.
   - The figures as checked on 4 Dec 2026 were confirmed by the owner ("perfect"). For example, Ben Palmer 449 / 438, Richard Shi 205 / 136, and Lino Carballeiro 6 / 0.
 - **Non-goals:**
