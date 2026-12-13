@@ -641,6 +641,14 @@ const RC = (() => {
     return [...due, ...sortQueue(held.filter((c) => !isDue(c)))];
   }
 
+  // My cards' "No logs yet" view: held cards with something open (heldCards, same order) where nothing (a call or
+  // a no-call update) has been saved since the holder took or was assigned the card. An earlier holder's log
+  // doesn't count. Times compare as times: the database's fractional seconds vary in length.
+  function noLogCards(cards, who, todayIso) {
+    return heldCards(cards, who, todayIso).filter((c) => !c.last_log_at
+      || (c.claimed_at && Date.parse(c.last_log_at) < Date.parse(c.claimed_at)));
+  }
+
   // My cards' Finished view: held cards with nothing open (every refresher won, lost or out of the window),
   // which every other list leaves out until auto-release. who: one holder or 'all'. Sorted by name.
   function finishedCards(cards, who) {
@@ -982,7 +990,7 @@ const RC = (() => {
   };
 
   return { PROFILE_URL, profileUrl, esc, sydneyToday, cleanCode, authLinkError, signInError, fmtMonth, fmtDate, fmtDateTime, dueLabel, sortQueue, filterCards,
-           queueCards, assignedCards, myCards, heldCards, finishedCards, callbackCounts, callbackDue, skippedNotice, staleBanner, OUTCOMES, STATUS_BADGE, outcomeLabel, isOpen, groupLines,
+           queueCards, assignedCards, myCards, heldCards, noLogCards, finishedCards, callbackCounts, callbackDue, skippedNotice, staleBanner, OUTCOMES, STATUS_BADGE, outcomeLabel, isOpen, groupLines,
            filterGroups, sortGroups, cardSummary, emailTable,
            buildOutcomes, validateCallLog, logWording, SEGMENTS, cohortChart, kpis, periodStart, fmtRate, withHeld,
            weekStarts, weeklySeries, personTiles, teamComparison, teamTotals, sortCards, nextSort, callbackList, fmtWeekday, pageOf,
@@ -1210,12 +1218,17 @@ function renderMine() {
   $('mine-title').textContent = mine ? 'My cards' : everyone ? "Everyone's cards" : `${staffName(who)}'s cards`;
   // usual order: call-backs due first, then biggest; a clicked column overrides it until its third click
   const usual = RC.heldCards(S.cards, who, today());
+  const noLog = RC.noLogCards(S.cards, who, today());
   const finished = RC.finishedCards(S.cards, who);
-  const fin = S.mineView === 'finished';
+  const fin = S.mineView === 'finished', nolog = S.mineView === 'nolog';
   $('mine-subtitle').textContent = fin
     ? (mine ? "Cards you hold where every refresher is won, lost or out of the window. Release any you're done with."
       : everyone ? 'Cards team members hold where every refresher is won, lost or out of the window'
         : `Cards ${staffName(who)} holds where every refresher is won, lost or out of the window`)
+    : nolog
+      ? (mine ? 'Cards you hold with refreshers to call and nothing logged since you took them'
+        : everyone ? 'Cards team members hold with refreshers to call and nothing logged since they took them'
+          : `Cards ${staffName(who)} holds with refreshers to call and nothing logged since taking them`)
     : mine ? "Cards you've taken, with call-backs due today at the top"
       : everyone ? 'Every card a team member holds, with call-backs due today at the top'
         : `Cards ${staffName(who)} holds, with call-backs due today at the top`;
@@ -1235,10 +1248,11 @@ function renderMine() {
 
   // Open cards / Finished. The state, type and due pills only look at open refreshers, so Finished hides them.
   $('mine-view').innerHTML = segButtons('mine-view',
-    [['open', `Open cards ${usual.length}`], ['finished', `Finished ${finished.length}`]], S.mineView);
+    [['open', `Open cards ${usual.length}`], ['nolog', `No logs yet ${noLog.length}`], ['finished', `Finished ${finished.length}`]],
+    S.mineView);
   $('mine-filters').classList.toggle('hidden', fin);
   const f = fin ? { kind: S.mineFilters.kind, search: S.mineFilters.search } : S.mineFilters;
-  const base = fin ? finished : usual;
+  const base = fin ? finished : nolog ? noLog : usual;
   const filtered = RC.filterCards(base, f);
   const list = S.mineSort.key ? RC.sortCards(filtered, S.mineSort.key, S.mineSort.dir) : filtered;
   $('mine-total').textContent = `${list.length} card${list.length === 1 ? '' : 's'}`;
@@ -1249,6 +1263,10 @@ function renderMine() {
     $('mine-table').innerHTML = fin
       ? emptyState('✅', mine ? 'None of your cards are finished.'
         : everyone ? 'Nobody holds a finished card.' : `${staffName(who)} doesn't hold any finished cards.`)
+      : nolog
+        ? emptyState('📝', mine ? "You've logged something on every open card you hold."
+          : everyone ? 'Every open card has something logged by its holder.'
+            : `${staffName(who)} has logged something on every open card they hold.`)
       : emptyState('🗂️', mine ? "You don't hold any open cards. Pick one from the Queue."
         : everyone ? 'Nobody holds any open cards right now.' : `${staffName(who)} doesn't hold any open cards right now.`);
     return;
@@ -2066,7 +2084,7 @@ document.addEventListener('click', (e) => {
     case 'queue-sort': S.queueSort = RC.nextSort(S.queueSort, btn.dataset.sort); S.queuePage = 0; renderQueue(); break;
     case 'queue-clear': clearQueueFilters(); break;
     case 'mine-page': S.minePage = Math.max(0, +btn.dataset.page); renderMine(); break;
-    case 'mine-view': S.mineView = btn.dataset.value === 'finished' ? 'finished' : 'open'; S.minePage = 0; renderMine(); break;
+    case 'mine-view': S.mineView = ['nolog', 'finished'].includes(btn.dataset.value) ? btn.dataset.value : 'open'; S.minePage = 0; renderMine(); break;
     case 'mine-callbacks-toggle':
       S.callbacksCollapsed = !S.callbacksCollapsed;
       try { localStorage.setItem('rc.mineCallbacksCollapsed', S.callbacksCollapsed ? '1' : '0'); } catch { /* blocked: lasts this visit */ }

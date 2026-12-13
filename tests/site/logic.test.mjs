@@ -426,6 +426,17 @@ test('finishedCards: one person or everyone, held and nothing open, by name', ()
   assert.deepEqual(plain(RC.finishedCards(cards, 'all').map((x) => x.card_key)), ['a-done', 'b-done', 'nolines']);
 });
 
+test('noLogCards: held open cards with nothing logged since taken', () => {
+  const taken = '2026-12-04T01:00:00.123456+00:00';
+  const c = (key, holder, o = {}) => card({ card_key: key, target_name: key, claimed_by: holder, claimed_at: taken, ...o });
+  const cards = [c('never', 'u1', { open_lines: 2 }), c('before', 'u1', { open_lines: 5, last_log_at: '2026-11-20T03:00:00+00:00' }),
+                 c('after', 'u1', { last_log_at: '2026-12-05T03:00:00+00:00' }), c('done', 'u1', { open_lines: 0 }),
+                 c('free', null), c('u2-never', 'u2', { open_lines: 9 }),
+                 c('same-second', 'u1', { last_log_at: '2026-12-04T01:00:00.5+00:00' })];   // later by the clock, not by the string
+  assert.deepEqual(plain(RC.noLogCards(cards, 'u1', T).map((x) => x.card_key)), ['before', 'never']);
+  assert.deepEqual(plain(RC.noLogCards(cards, 'all', T).map((x) => x.card_key)), ['u2-never', 'before', 'never']);
+});
+
 test('callbackCounts adds up overdue and today', () => {
   const items = ['overdue', 'overdue', 'today', 'week', 'later'].map((bucket) => ({ bucket }));
   assert.deepEqual(plain(RC.callbackCounts(items)), { total: 5, overdue: 2, today: 1 });

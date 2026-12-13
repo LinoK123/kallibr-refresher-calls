@@ -77,6 +77,19 @@ def test_v_cards_hidden_from_non_staff(cur):
     raises(cur, "select * from v_cards")
 
 
+def test_v_cards_last_log_at(cur):                      # 0013: when anything was last saved on the card
+    from datetime import datetime, timezone
+    jo = add_staff(cur, JO)
+    seed_card(cur, "B:900")
+    seed_card(cur, "B:901", students=((2, "Kim Tran"),), lines=((2, "Heights", "2024-06-10"),))
+    with as_owner(cur):
+        cur.execute("insert into call_logs (card_key, staff_id, called_at, no_call) values "
+                    "('B:900', %s, '2026-12-01 01:00+00', false), ('B:900', %s, '2026-12-03 01:00+00', true)", (jo, jo))
+    as_user(cur, JO)
+    cur.execute("select card_key, last_log_at from v_cards order by card_key")
+    assert [tuple(r) for r in cur.fetchall()] == [("B:900", datetime(2026, 12, 3, 1, tzinfo=timezone.utc)), ("B:901", None)]
+
+
 def seed_stats(cur):
     """JO: 2 claimed events, 3 calls, lines pending 1 / lost 1 / won 1."""
     jo = add_staff(cur, JO, full_name="Jo Smith"); al = add_staff(cur, AL, full_name="Al Brown")
