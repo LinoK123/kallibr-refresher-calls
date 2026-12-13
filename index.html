@@ -97,7 +97,8 @@ a:hover{text-decoration:underline;}
 .section-title::after{content:'';flex:1;height:1px;background:var(--border);}
 .section-toggle{width:100%;background:none;border:none;padding:0;font-family:inherit;text-align:left;cursor:pointer;}
 .section-toggle:hover{color:var(--text);}
-.section-toggle .chev{display:inline-block;transition:transform 0.16s;}
+.section-toggle .chev{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;font-size:1.05rem;line-height:1;
+  color:var(--text);transition:transform 0.16s;}
 .section-toggle[aria-expanded="false"]{margin-bottom:0;}
 .section-toggle[aria-expanded="false"] .chev{transform:rotate(-90deg);}
 /* Gradient hero banner */
@@ -1239,7 +1240,7 @@ function renderMine() {
   const cbTitle = $('mine-callbacks-title');
   cbTitle.setAttribute('aria-expanded', String(!S.callbacksCollapsed));
   cbTitle.title = S.callbacksCollapsed ? 'Show call-backs' : 'Hide call-backs';
-  cbTitle.innerHTML = `<span class="chev" aria-hidden="true">▾</span> ${mine ? '📅 Your call-backs' : '📅 Call-backs'}${cb.total ? ` · ${cb.total}` : ''}`
+  cbTitle.innerHTML = `<span class="chev" aria-hidden="true">▼</span> ${mine ? '📅 Your call-backs' : '📅 Call-backs'}${cb.total ? ` · ${cb.total}` : ''}`
     + (cb.overdue ? ` <span class="badge badge-danger">${cb.overdue} overdue</span>` : '')
     + (cb.today ? ` <span class="badge badge-warning">${cb.today} today</span>` : '');
   $('mine-callbacks').classList.toggle('hidden', S.callbacksCollapsed);
