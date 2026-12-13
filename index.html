@@ -1290,9 +1290,12 @@ async function takeCard(key) {
   const { data, error } = await S.sb.rpc('claim_card', { p_card_key: key });
   if (error) { toast(friendlyError(error)); return; }
   if (data === true) {
-    toast('Card taken ✓');
+    // From the Queue you stay on the Queue and the card moves to My cards (owner's request, 14 Dec 2026).
+    // Taken from the card's own page, the page reloads so the call form shows.
+    const onCard = S.page === 'card' && S.cardKey === key;
+    toast(onCard ? 'Card taken ✓' : 'Card taken ✓ It’s in My cards');
     await refresh();
-    openCard(key);
+    if (onCard) openCard(key);
   } else {
     toast('Someone else just took that card');
     await refresh();
