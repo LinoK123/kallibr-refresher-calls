@@ -95,6 +95,11 @@ a:hover{text-decoration:underline;}
 /* Small-caps section heading with a hairline running to the right */
 .section-title{font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--text2);margin-bottom:14px;display:flex;align-items:center;gap:8px;}
 .section-title::after{content:'';flex:1;height:1px;background:var(--border);}
+.section-toggle{width:100%;background:none;border:none;padding:0;font-family:inherit;text-align:left;cursor:pointer;}
+.section-toggle:hover{color:var(--text);}
+.section-toggle .chev{display:inline-block;transition:transform 0.16s;}
+.section-toggle[aria-expanded="false"]{margin-bottom:0;}
+.section-toggle[aria-expanded="false"] .chev{transform:rotate(-90deg);}
 /* Gradient hero banner */
 .hero{background:linear-gradient(135deg,var(--lav) 0%,var(--sky) 100%);border-radius:var(--radius2);padding:28px 32px;margin-bottom:20px;border:1.5px solid var(--border);}
 .hero h2{font-family:var(--font-display);font-size:1.5rem;font-weight:400;margin-bottom:6px;}
@@ -423,7 +428,9 @@ a:hover{text-decoration:underline;}
       <div class="tools-row"><label class="form-label" for="mine-who" style="margin:0">Assigned to</label>
         <select class="form-select" id="mine-who" style="width:auto;min-width:200px"></select></div>
     </div>
-    <div class="card"><div class="section-title" id="mine-callbacks-title">📅 Your call-backs</div><div id="mine-callbacks"></div></div>
+    <div class="card"><button type="button" class="section-title section-toggle" id="mine-callbacks-title" data-act="mine-callbacks-toggle"
+      aria-expanded="true" aria-controls="mine-callbacks">📅 Your call-backs</button><div id="mine-callbacks"></div></div>
+    <div class="filter-row" id="mine-view"></div>
     <div class="filter-row" id="mine-filters">
       <button class="pill" data-filter="state" data-value="QLD">QLD</button>
       <button class="pill" data-filter="state" data-value="NSW">NSW</button>
@@ -632,6 +639,15 @@ const RC = (() => {
     const due = held.filter(isDue)
       .sort((a, b) => (a.callback_on < b.callback_on ? -1 : a.callback_on > b.callback_on ? 1 : byQueueOrder(a, b)));
     return [...due, ...sortQueue(held.filter((c) => !isDue(c)))];
+  }
+
+  // My cards' Finished view: held cards with nothing open (every refresher won, lost or out of the window),
+  // which every other list leaves out until auto-release. who: one holder or 'all'. Sorted by name.
+  function finishedCards(cards, who) {
+    return cards
+      .filter((c) => c.claimed_by && (who === 'all' || c.claimed_by === who) && !(c.open_lines > 0))
+      .sort((a, b) => String(a.target_name).localeCompare(String(b.target_name), 'en-AU')
+        || (a.card_key < b.card_key ? -1 : a.card_key > b.card_key ? 1 : 0));
   }
 
   function skippedNotice(ids, lines, students) {
@@ -898,6 +914,10 @@ const RC = (() => {
         : String(a.card.target_name).localeCompare(String(b.card.target_name), 'en-AU')));
   }
 
+  // The My cards call-backs heading: how many, and how many are overdue or due today (shown even when collapsed).
+  const callbackCounts = (items) => ({ total: items.length,
+    overdue: items.filter((x) => x.bucket === 'overdue').length, today: items.filter((x) => x.bucket === 'today').length });
+
   function teamTotals(rows, cards, todayIso) {
     const held = cards.filter((c) => c.claimed_by && c.open_lines > 0);
     const sum = (f) => rows.reduce((n, r) => n + Number(r[f] || 0), 0);
@@ -962,7 +982,7 @@ const RC = (() => {
   };
 
   return { PROFILE_URL, profileUrl, esc, sydneyToday, cleanCode, authLinkError, signInError, fmtMonth, fmtDate, fmtDateTime, dueLabel, sortQueue, filterCards,
-           queueCards, assignedCards, myCards, heldCards, callbackDue, skippedNotice, staleBanner, OUTCOMES, STATUS_BADGE, outcomeLabel, isOpen, groupLines,
+           queueCards, assignedCards, myCards, heldCards, finishedCards, callbackCounts, callbackDue, skippedNotice, staleBanner, OUTCOMES, STATUS_BADGE, outcomeLabel, isOpen, groupLines,
            filterGroups, sortGroups, cardSummary, emailTable,
            buildOutcomes, validateCallLog, logWording, SEGMENTS, cohortChart, kpis, periodStart, fmtRate, withHeld,
            weekStarts, weeklySeries, personTiles, teamComparison, teamTotals, sortCards, nextSort, callbackList, fmtWeekday, pageOf,
@@ -987,6 +1007,9 @@ const S = {
   cardData: null, cardNotice: null, cardView: null,
   filters: { state: '', type: '', due: '', kind: '', search: '' }, queuePage: 0, queueSort: { key: null, dir: null }, mineSort: { key: null, dir: null }, minePage: 0,
   mineFilters: { state: '', type: '', due: '', kind: '', search: '' }, queueWho: 'none', mineWho: null,
+  mineView: 'open',   // My cards: 'open' (the usual list) or 'finished' (held cards with nothing open)
+  // My cards' call-backs box: collapsed or not, remembered in this browser (blocked storage: starts expanded)
+  callbacksCollapsed: (() => { try { return localStorage.getItem('rc.mineCallbacksCollapsed') === '1'; } catch { return false; } })(),
   entering: false,
 };
 const today = () => RC.sydneyToday(new Date());
@@ -1080,7 +1103,7 @@ function updateMineCount() {
 // showHolder: add "held by <name>" under the card type (for cards that aren't the viewer's)
 function cardRow(c, actions, showHolder = false) {
   const due = c.earliest_due ? RC.dueLabel(c.earliest_due, today()) : null;
-  const callBack = RC.callbackDue(c, c.claimed_by, today())
+  const callBack = c.open_lines > 0 && RC.callbackDue(c, c.claimed_by, today())
     ? ' <span class="badge badge-warning">🟡 Call back today</span>' : '';
   const holder = showHolder && c.claimed_by ? ` · held by ${esc(staffName(c.claimed_by))}` : '';
   return `<tr class="clickable" data-open-key="${esc(c.card_key)}" title="Open this card">
@@ -1089,7 +1112,8 @@ function cardRow(c, actions, showHolder = false) {
     <td>${stateTags(c.locations)}</td>
     <td class="num">${esc(c.open_lines)}</td>
     <td class="num">${c.overdue_lines ? `<span class="badge badge-danger">${esc(c.overdue_lines)}</span>` : '0'}</td>
-    <td>${due ? `<span class="${due.overdue ? 'badge badge-danger' : 'badge badge-neutral'}">${esc(due.text)}</span>` : ''}</td>
+    <td>${due ? `<span class="${due.overdue ? 'badge badge-danger' : 'badge badge-neutral'}">${esc(due.text)}</span>`
+      : c.open_lines > 0 ? '' : '<span class="badge badge-success">✅ Finished</span>'}</td>
     <td><div class="actions">${actions}</div></td>
   </tr>`;
 }
@@ -1184,23 +1208,49 @@ function renderMine() {
   $('mine-who').innerHTML = `<option value="all" ${everyone ? 'selected' : ''}>All team members</option>`
     + active.map((s) => `<option value="${esc(s.id)}" ${s.id === who ? 'selected' : ''}>${esc(s.full_name)}${s.id === S.me.id ? ' (you)' : ''}</option>`).join('');
   $('mine-title').textContent = mine ? 'My cards' : everyone ? "Everyone's cards" : `${staffName(who)}'s cards`;
-  $('mine-subtitle').textContent = mine ? "Cards you've taken, with call-backs due today at the top"
-    : everyone ? 'Every card a team member holds, with call-backs due today at the top'
-      : `Cards ${staffName(who)} holds, with call-backs due today at the top`;
-  $('mine-callbacks-title').textContent = mine ? '📅 Your call-backs' : '📅 Call-backs';
-  $('mine-callbacks').innerHTML = callbackRows(RC.callbackList(S.cards, who, today()), !mine,
-    mine ? 'No call-backs set. When you save a call with a call-back date, it shows here.' : 'No call-backs set.');
   // usual order: call-backs due first, then biggest; a clicked column overrides it until its third click
   const usual = RC.heldCards(S.cards, who, today());
-  const filtered = RC.filterCards(usual, S.mineFilters);
+  const finished = RC.finishedCards(S.cards, who);
+  const fin = S.mineView === 'finished';
+  $('mine-subtitle').textContent = fin
+    ? (mine ? "Cards you hold where every refresher is won, lost or out of the window. Release any you're done with."
+      : everyone ? 'Cards team members hold where every refresher is won, lost or out of the window'
+        : `Cards ${staffName(who)} holds where every refresher is won, lost or out of the window`)
+    : mine ? "Cards you've taken, with call-backs due today at the top"
+      : everyone ? 'Every card a team member holds, with call-backs due today at the top'
+        : `Cards ${staffName(who)} holds, with call-backs due today at the top`;
+
+  // Call-backs: the heading collapses the box and always shows the count and what's overdue or due today
+  const cbItems = RC.callbackList(S.cards, who, today());
+  const cb = RC.callbackCounts(cbItems);
+  const cbTitle = $('mine-callbacks-title');
+  cbTitle.setAttribute('aria-expanded', String(!S.callbacksCollapsed));
+  cbTitle.title = S.callbacksCollapsed ? 'Show call-backs' : 'Hide call-backs';
+  cbTitle.innerHTML = `<span class="chev" aria-hidden="true">▾</span> ${mine ? '📅 Your call-backs' : '📅 Call-backs'}${cb.total ? ` · ${cb.total}` : ''}`
+    + (cb.overdue ? ` <span class="badge badge-danger">${cb.overdue} overdue</span>` : '')
+    + (cb.today ? ` <span class="badge badge-warning">${cb.today} today</span>` : '');
+  $('mine-callbacks').classList.toggle('hidden', S.callbacksCollapsed);
+  $('mine-callbacks').innerHTML = callbackRows(cbItems, !mine,
+    mine ? 'No call-backs set. When you save a call with a call-back date, it shows here.' : 'No call-backs set.');
+
+  // Open cards / Finished. The state, type and due pills only look at open refreshers, so Finished hides them.
+  $('mine-view').innerHTML = segButtons('mine-view',
+    [['open', `Open cards ${usual.length}`], ['finished', `Finished ${finished.length}`]], S.mineView);
+  $('mine-filters').classList.toggle('hidden', fin);
+  const f = fin ? { kind: S.mineFilters.kind, search: S.mineFilters.search } : S.mineFilters;
+  const base = fin ? finished : usual;
+  const filtered = RC.filterCards(base, f);
   const list = S.mineSort.key ? RC.sortCards(filtered, S.mineSort.key, S.mineSort.dir) : filtered;
   $('mine-total').textContent = `${list.length} card${list.length === 1 ? '' : 's'}`;
-  $('mine-clear').classList.toggle('hidden', !Object.values(S.mineFilters).some(Boolean));
+  $('mine-clear').classList.toggle('hidden', !Object.values(f).some(Boolean));
   document.querySelectorAll('#mine-filters .pill').forEach((p) =>
     p.classList.toggle('active', S.mineFilters[p.dataset.filter] === p.dataset.value));
-  if (!usual.length) {
-    $('mine-table').innerHTML = emptyState('🗂️', mine ? "You haven't taken any cards yet. Pick one from the Queue."
-      : everyone ? 'Nobody holds any cards right now.' : `${staffName(who)} doesn't hold any cards right now.`);
+  if (!base.length) {
+    $('mine-table').innerHTML = fin
+      ? emptyState('✅', mine ? 'None of your cards are finished.'
+        : everyone ? 'Nobody holds a finished card.' : `${staffName(who)} doesn't hold any finished cards.`)
+      : emptyState('🗂️', mine ? "You don't hold any open cards. Pick one from the Queue."
+        : everyone ? 'Nobody holds any open cards right now.' : `${staffName(who)} doesn't hold any open cards right now.`);
     return;
   }
   if (!list.length) {
@@ -2016,6 +2066,12 @@ document.addEventListener('click', (e) => {
     case 'queue-sort': S.queueSort = RC.nextSort(S.queueSort, btn.dataset.sort); S.queuePage = 0; renderQueue(); break;
     case 'queue-clear': clearQueueFilters(); break;
     case 'mine-page': S.minePage = Math.max(0, +btn.dataset.page); renderMine(); break;
+    case 'mine-view': S.mineView = btn.dataset.value === 'finished' ? 'finished' : 'open'; S.minePage = 0; renderMine(); break;
+    case 'mine-callbacks-toggle':
+      S.callbacksCollapsed = !S.callbacksCollapsed;
+      try { localStorage.setItem('rc.mineCallbacksCollapsed', S.callbacksCollapsed ? '1' : '0'); } catch { /* blocked: lasts this visit */ }
+      renderMine();
+      break;
     case 'mine-sort': S.mineSort = RC.nextSort(S.mineSort, btn.dataset.sort); S.minePage = 0; renderMine(); break;
     case 'mine-clear':
       S.mineFilters = { state: '', type: '', due: '', kind: '', search: '' };

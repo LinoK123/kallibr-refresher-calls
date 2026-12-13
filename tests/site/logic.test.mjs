@@ -417,6 +417,21 @@ test('heldCards: one person (same as myCards) or everyone, call-backs due first'
   assert.deepEqual(plain(RC.heldCards(cards, 'me', T).map((x) => x.card_key)), plain(RC.myCards(cards, 'me', T).map((x) => x.card_key)));
 });
 
+// ---------- My cards: Finished view and the call-backs heading ----------
+test('finishedCards: one person or everyone, held and nothing open, by name', () => {
+  const c = (key, holder, o = {}) => card({ card_key: key, target_name: key, claimed_by: holder, ...o });
+  const cards = [c('b-done', 'u1', { open_lines: 0 }), c('a-done', 'u2', { open_lines: 0 }), c('open', 'u1', { open_lines: 3 }),
+                 c('free', null, { open_lines: 0 }), c('nolines', 'u1', { open_lines: undefined })];
+  assert.deepEqual(plain(RC.finishedCards(cards, 'u1').map((x) => x.card_key)), ['b-done', 'nolines']);
+  assert.deepEqual(plain(RC.finishedCards(cards, 'all').map((x) => x.card_key)), ['a-done', 'b-done', 'nolines']);
+});
+
+test('callbackCounts adds up overdue and today', () => {
+  const items = ['overdue', 'overdue', 'today', 'week', 'later'].map((bucket) => ({ bucket }));
+  assert.deepEqual(plain(RC.callbackCounts(items)), { total: 5, overdue: 2, today: 1 });
+  assert.deepEqual(plain(RC.callbackCounts([])), { total: 0, overdue: 0, today: 0 });
+});
+
 // ---------- Queue: Assigned to ----------
 test('assignedCards: nobody (the usual queue), everyone, or one person; never do-not-call or finished cards', () => {
   const cards = [card({ card_key: 'free' }), card({ card_key: 'jo', claimed_by: 'u1' }), card({ card_key: 'al', claimed_by: 'u2' }),
