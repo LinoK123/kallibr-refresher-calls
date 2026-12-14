@@ -602,3 +602,16 @@ test('comingUp filters by type, status, the queue and search', () => {
   assert.deepEqual(run({ search: 'jane' }).map((o) => [o[0], o[2]]), [['Acme Civil', 2], ['Zed Group', 1]]);
   assert.deepEqual(run({ search: 'fay' }), [['Acme Civil', 1, 1, [['booker', 'Abe Booker', 1, [['Fay Fox', [7]]]]]]]);
 });
+
+test('comingUp puts placeholder organisations (cash individuals, private) under No organisation', () => {
+  const students = [...CU_STUDENTS, { contact_id: 8, full_name: 'Hal Hay', org_name: ' CASH - Individual Participants', card_key: 'S:8' },
+                    { contact_id: 9, full_name: 'Ivy Ink', org_name: 'Private', card_key: 'S:9' }];
+  const cards = [...CU_CARDS, { card_key: 'S:8', kind: 'individual', target_name: 'Hal Hay', claimed_by: null },
+                 { card_key: 'S:9', kind: 'individual', target_name: 'Ivy Ink', claimed_by: null }];
+  const lines = [...CU_LINES, CUL(20, 8, 'Heights', '2027-01-02'), CUL(21, 9, 'HSR', '2027-01-04')];
+  const r = RC.comingUp(lines, students, cards, { month: '2027-01' }, '2026-12-14');
+  assert.deepEqual(plain(r.orgs.map((o) => o.name)), ['Acme Civil', 'Zed Group', 'No organisation']);
+  assert.deepEqual(plain(r.orgs[2].groups.map((g) => [g.name, g.students.map((s) => s.full_name)])),
+    [['Books themselves', ['Hal Hay', 'Eli Eng', 'Ivy Ink']]]);
+  assert.deepEqual(plain(r.totals), { refreshers: 10, students: 9, orgs: 2 });
+});

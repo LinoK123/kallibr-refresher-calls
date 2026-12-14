@@ -783,6 +783,7 @@ const RC = (() => {
   }
 
   // ---------- Coming up page ----------
+  const NO_ORG_NAMES = new Set(['cash - individual participants', 'private']);   // placeholder organisations
   const LOOKAHEAD_MONTHS = 4;   // the nightly update lists refreshers due up to today + this many months (push/config.py)
   const lastDayOf = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();   // m is 1-12
   // iso date plus n months, clamped to the end of the target month (as push/rules.py add_months)
@@ -813,7 +814,8 @@ const RC = (() => {
     const studentBy = new Map(students.map((s) => [s.contact_id, s]));
     const cardBy = new Map(cards.map((c) => [c.card_key, c]));
     const q = String(f.search || '').trim().toLowerCase();
-    const tidy = (name) => String(name || '').trim().replace(/\s+/g, ' ');
+    // aXcelerate's stand-ins for "no company" count as no organisation
+    const tidy = (name) => { const n = String(name || '').trim().replace(/\s+/g, ' '); return NO_ORG_NAMES.has(n.toLowerCase()) ? '' : n; };
     // an organisation's name as most of its students have it spelt (whatever the filters leave)
     const spellings = new Map();
     for (const s of students) {

@@ -16,7 +16,7 @@ by organisation and then booker.
   look-ahead), each with its count, plus **All coming up**. This month is picked by default. The last month reads
   "to 14 Apr" (the horizon's day) when the horizon isn't the month's last day. No months beyond the data.
 - **What shows:** open refreshers only (Not called and Pending, inside the 3-year window). Won and lost are left out.
-- **Grouping:** organisation (the student's), biggest first, "No organisation" last; within it, one group per
+- **Grouping:** organisation (the student's), biggest first, "No organisation" last (the placeholders "Cash - Individual Participants" and "Private" count as none, owner's request the same day); within it, one group per
   booker card (name, who holds the card or "In the queue", Open card →), an organisation card as its own group,
   and students who book themselves together under **Books themselves** (each row with its own holder and card link)
   at the end. Students by earliest due, then name.
