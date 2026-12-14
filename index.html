@@ -35,6 +35,7 @@
   --text2:#6b6b82;   /* muted text, labels */
   --border:#ece8f4;  /* lavender-tinted hairline */
   --row-hover:#faf8ff;
+  --section-bg:#f4f0fb;  /* card page status-section headings */
 
   /* Semantic (text on tint) */
   --success:#2d7a2d; --success-bg:#edf7ed; --success-line:#9ecf9e;
@@ -308,6 +309,16 @@ a:hover{text-decoration:underline;}
 .table tbody.student-block:hover td{background:var(--row-hover);}
 .table .student-cell{vertical-align:top;}
 .table tbody.student-block.multi .student-cell{box-shadow:inset 3px 0 0 var(--lav2);}
+/* Card page status sections: a heading row that collapses its section, with a tick-all box; tick column */
+.table tbody.section-block td{background:var(--section-bg);padding:8px 14px;border-top:1.5px solid var(--border);border-bottom:1px solid var(--border);}
+.table tbody.section-block:hover td{background:var(--section-bg);}
+.section-head{display:flex;align-items:center;gap:12px;}
+.section-toggle-btn{display:inline-flex;align-items:center;gap:8px;background:none;border:none;padding:0;font-family:inherit;font-size:0.74rem;
+  font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--text);cursor:pointer;}
+.section-toggle-btn .chev{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;font-size:1.05rem;line-height:1;transition:transform 0.16s;}
+.section-toggle-btn[aria-expanded="false"] .chev{transform:rotate(-90deg);}
+.table .tick-col,.table .tick-cell{width:34px;padding-right:0;}
+.line-tick,.section-tick{width:16px;height:16px;cursor:pointer;accent-color:var(--brand-deep);}
 .table .form-select{padding:6px 30px 6px 10px;font-size:0.78rem;min-width:190px;}
 .log-notes{white-space:pre-wrap;word-break:break-word;}
 .log-outcomes{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px;}
@@ -730,6 +741,19 @@ const RC = (() => {
   // The card page's badge under a student due for more than one refresher.
   const dueForLabel = (n) => (n >= 3 ? `Due for all ${n}` : n === 2 ? 'Due for both' : '');
 
+  // Card page sections, in display order. A refresher sits in the one for its own status, or in Out of window
+  // (last course more than 3 years ago) whatever its status, so a student can show in more than one.
+  const CARD_SECTIONS = [['not_called', 'Not called'], ['pending', 'Pending'], ['won', 'Won'], ['lost', 'Lost'], ['out', 'Out of window']];
+  const sectionOf = (l) => (l.in_window === false ? 'out' : l.status);
+  // groups with their rows narrowed by keep(row); a student left with none is dropped (order kept)
+  const keepRows = (groups, keep) => groups.map((g) => ({ ...g, rows: g.rows.filter(keep) })).filter((g) => g.rows.length);
+  function splitSections(groups) {
+    return CARD_SECTIONS.map(([key, label]) => {
+      const gs = keepRows(groups, (r) => sectionOf(r) === key);
+      return { key, label, count: gs.reduce((n, g) => n + g.rows.length, 0), groups: gs };
+    }).filter((s) => s.count);
+  }
+
   // Card view filters: rows that don't match are hidden; a student left with none is hidden.
   // Badges such as "Due for both" keep describing all of the student's refreshers.
   function filterGroups(groups, f = {}, todayIso) {
@@ -1000,7 +1024,7 @@ const RC = (() => {
   };
 
   return { PROFILE_URL, profileUrl, esc, sydneyToday, cleanCode, authLinkError, signInError, fmtMonth, fmtDate, fmtDateTime, dueLabel, sortQueue, filterCards,
-           queueCards, assignedCards, myCards, heldCards, noLogCards, finishedCards, callbackCounts, callbackDue, skippedNotice, staleBanner, OUTCOMES, STATUS_BADGE, outcomeLabel, isOpen, groupLines, dueForLabel,
+           queueCards, assignedCards, myCards, heldCards, noLogCards, finishedCards, callbackCounts, callbackDue, skippedNotice, staleBanner, OUTCOMES, STATUS_BADGE, outcomeLabel, isOpen, groupLines, dueForLabel, CARD_SECTIONS, sectionOf, keepRows, splitSections,
            filterGroups, sortGroups, cardSummary, emailTable,
            buildOutcomes, validateCallLog, logWording, SEGMENTS, cohortChart, kpis, periodStart, fmtRate, withHeld,
            weekStarts, weeklySeries, personTiles, teamComparison, teamTotals, sortCards, nextSort, callbackList, fmtWeekday, pageOf,
@@ -1028,6 +1052,11 @@ const S = {
   mineView: 'open',   // My cards: 'open' (the usual list) or 'finished' (held cards with nothing open)
   // My cards' call-backs box: collapsed or not, remembered in this browser (blocked storage: starts expanded)
   callbacksCollapsed: (() => { try { return localStorage.getItem('rc.mineCallbacksCollapsed') === '1'; } catch { return false; } })(),
+  // Card page sections that are collapsed, remembered in this browser for every card (default: Won, Lost, Out of window)
+  cardSectionsCollapsed: (() => {
+    try { const a = JSON.parse(localStorage.getItem('rc.cardSectionsCollapsed')); if (Array.isArray(a)) return new Set(a); } catch { /* blocked */ }
+    return new Set(['won', 'lost', 'out']);
+  })(),
   entering: false,
 };
 const today = () => RC.sydneyToday(new Date());
@@ -1398,7 +1427,7 @@ function drawCard() {
       <div class="form-row">
         <div class="form-group"><label class="form-label" for="apply-all">Apply one outcome to all shown</label>
           <select class="form-select" id="apply-all"><option value="">Choose…</option>${opts}</select>
-          <div class="form-hint">Fills every open refresher showing in the table (use the filters to narrow it); you can still change single rows before saving.</div></div>
+          <div class="form-hint" id="apply-hint"></div></div>
         <div class="form-group"><label class="form-label" for="cb-date">Call back on</label>
           <input class="form-input" type="date" id="cb-date" min="${esc(t)}"></div>
       </div>
@@ -1462,7 +1491,7 @@ function drawCard() {
 
 // ---- card table: filters, sortable headers, remembered outcome choices ----
 const newCardView = () => ({ filters: { state: '', type: '', due: '', status: '', search: '' },
-                             sort: { key: 'due', dir: 'asc' }, sel: {} });
+                             sort: { key: 'due', dir: 'asc' }, sel: {}, ticked: new Set() });   // ticked: line ids (strings)
 function cardFilterRow(lines) {
   const present = (field) => [...new Set(lines.map((l) => l[field]).filter(Boolean))].sort();
   const pill = (filter, value, label, extra = '') =>
@@ -1481,7 +1510,7 @@ function cardFilterRow(lines) {
       </select>
       <input class="search-input" id="cf-search" style="max-width:260px" placeholder="🔍  Search students…" aria-label="Search students">
       <span class="muted" style="font-size:0.8rem" id="card-count"></span>
-      <button class="btn-ghost btn-sm" data-act="copy-email" title="Copy the refreshers shown below as a table to paste into an email">📋 Copy for email</button>
+      <button class="btn-ghost btn-sm" data-act="copy-email" title="Copy the ticked refreshers, or every open one shown, as a table to paste into an email">📋 Copy for email</button>
       <button class="link-btn hidden" id="cf-clear" data-act="card-clear">Clear filters</button>
     </div>`;
 }
@@ -1510,52 +1539,94 @@ function drawCardTable() {
     return `<th class="sortable" data-act="card-sort" data-sort="${key}" aria-sort="${on ? (v.sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}"
       title="Sort by ${label.toLowerCase()}">${label}${on ? (v.sort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>`;
   };
-  // One block (tbody) per student: the name cell spans their rows, then their course-history row follows.
-  // The badge describes all their open refreshers, whatever the filters show.
-  const rows = shown.map((g) => {
-    const label = RC.dueForLabel(g.openCount);
-    const studentCell = `<td class="student-cell" rowspan="${g.rows.length}">
-      <a href="${esc(RC.profileUrl(g.contact_id))}" target="_blank" rel="noopener" class="cell-name">${esc(g.full_name)} →</a>
-      <button class="link-btn" data-act="toggle-hist" data-cid="${esc(g.contact_id)}">Courses ▸</button>
-      ${label ? `<div><span class="badge badge-purple">${esc(label)}</span></div>` : ''}</td>`;
-    const body = g.rows.map((r, i) => {
-    const due = RC.dueLabel(r.due_date, t);
-    const [badgeClass, badgeText] = RC.STATUS_BADGE[r.status] || ['badge-neutral', r.status];
-    const hint = r.refresher_type === 'HSR' && r.attendance_confirmed === false ? '<span class="line-hint">attendance not confirmed</span>' : '';
-    const tent = r.tentative && RC.isOpen(r) ? '<span class="line-hint">🟡 tentative booking</span>' : '';
-    const last = r.outcome && r.status !== 'not_called' ? `<span class="line-hint">${esc(RC.outcomeLabel(r.outcome))}</span>` : '';
-    const window = r.in_window === false ? '<span class="line-hint">Out of window</span>' : '';
-    let action = '';
-    if (r.status === 'won') action = `Booked for ${esc(r.won_class_date ? RC.fmtDate(r.won_class_date) : 'a class')}`;
-    else if (canLog && r.in_window !== false) action = outcomeSelect(r);
-    return `<tr>${i === 0 ? studentCell : ''}
-      <td>${esc(r.refresher_type)}${hint}${tent}</td>
-      <td>${esc(RC.fmtMonth(r.last_done))}</td>
-      <td><span class="badge ${due.overdue ? 'badge-danger' : 'badge-neutral'}">${esc(due.text)}</span></td>
-      <td><span class="badge ${badgeClass}">${esc(badgeText)}</span>${last}${window}</td>
-      <td>${action}</td></tr>`;
+  // Sections by each refresher's status (Out of window apart), in a fixed order. Within a section, one block (tbody)
+  // per student: the name cell spans their rows, then their course-history row. The badge describes all their
+  // open refreshers, whatever the filters show. Collapsed sections stay in the page, hidden, so ticks and
+  // outcomes chosen in them are kept.
+  const cols = canLog ? 7 : 6;
+  const sections = RC.splitSections(shown);
+  const rows = sections.map((sec) => {
+    const shut = S.cardSectionsCollapsed.has(sec.key);
+    const tickAll = canLog && (sec.key === 'not_called' || sec.key === 'pending')
+      ? `<input type="checkbox" class="section-tick" data-section="${esc(sec.key)}" aria-label="Tick every ${esc(sec.label)} refresher showing">` : '';
+    const head = `<tbody class="section-block"><tr><td colspan="${cols}"><div class="section-head">${tickAll}
+      <button type="button" class="section-toggle-btn" data-act="card-section" data-section="${esc(sec.key)}" aria-expanded="${shut ? 'false' : 'true'}">
+        <span class="chev" aria-hidden="true">▼</span>${esc(sec.label)} · ${sec.count} refresher${sec.count === 1 ? '' : 's'}</button></div></td></tr></tbody>`;
+    const blocks = sec.groups.map((g) => {
+      const label = RC.dueForLabel(g.openCount);
+      const histId = `${sec.key}:${g.contact_id}`;
+      const studentCell = `<td class="student-cell" rowspan="${g.rows.length}">
+        <a href="${esc(RC.profileUrl(g.contact_id))}" target="_blank" rel="noopener" class="cell-name">${esc(g.full_name)} →</a>
+        <button class="link-btn" data-act="toggle-hist" data-cid="${esc(histId)}">Courses ▸</button>
+        ${label ? `<div><span class="badge badge-purple">${esc(label)}</span></div>` : ''}</td>`;
+      const body = g.rows.map((r, i) => {
+        const due = RC.dueLabel(r.due_date, t);
+        const [badgeClass, badgeText] = RC.STATUS_BADGE[r.status] || ['badge-neutral', r.status];
+        const hint = r.refresher_type === 'HSR' && r.attendance_confirmed === false ? '<span class="line-hint">attendance not confirmed</span>' : '';
+        const tent = r.tentative && RC.isOpen(r) ? '<span class="line-hint">🟡 tentative booking</span>' : '';
+        const last = r.outcome && r.status !== 'not_called' ? `<span class="line-hint">${esc(RC.outcomeLabel(r.outcome))}</span>` : '';
+        const window = r.in_window === false ? '<span class="line-hint">Out of window</span>' : '';
+        let action = '';
+        if (r.status === 'won') action = `Booked for ${esc(r.won_class_date ? RC.fmtDate(r.won_class_date) : 'a class')}`;
+        else if (canLog && r.in_window !== false) action = outcomeSelect(r);
+        const tick = canLog ? `<td class="tick-cell">${RC.isOpen(r)
+          ? `<input type="checkbox" class="line-tick" data-line="${esc(r.id)}" data-sec="${esc(sec.key)}" aria-label="Tick ${esc(g.full_name)}, ${esc(r.refresher_type)}">` : ''}</td>` : '';
+        return `<tr>${tick}${i === 0 ? studentCell : ''}
+          <td>${esc(r.refresher_type)}${hint}${tent}</td>
+          <td>${esc(RC.fmtMonth(r.last_done))}</td>
+          <td><span class="badge ${due.overdue ? 'badge-danger' : 'badge-neutral'}">${esc(due.text)}</span></td>
+          <td><span class="badge ${badgeClass}">${esc(badgeText)}</span>${last}${window}</td>
+          <td>${action}</td></tr>`;
+      }).join('');
+      const hist = `<tr class="hist-row hidden" data-hist="${esc(histId)}"><td colspan="${cols}">${
+        (histBy.get(g.contact_id) || []).slice().sort((a, b) => (a.completed_on < b.completed_on ? 1 : -1))
+          .map((h) => `${esc(h.course_name)} <span class="muted">${esc(RC.fmtDate(h.completed_on))}</span>`).join('<br>')
+        || '<span class="muted">No other Kallibr courses on record.</span>'}</td></tr>`;
+      return `<tbody class="student-block${g.rows.length > 1 ? ' multi' : ''}${shut ? ' hidden' : ''}" data-sec="${esc(sec.key)}">${body}${hist}</tbody>`;
     }).join('');
-    const hist = `<tr class="hist-row hidden" data-hist="${esc(g.contact_id)}"><td colspan="6">${
-      (histBy.get(g.contact_id) || []).slice().sort((a, b) => (a.completed_on < b.completed_on ? 1 : -1))
-        .map((h) => `${esc(h.course_name)} <span class="muted">${esc(RC.fmtDate(h.completed_on))}</span>`).join('<br>')
-      || '<span class="muted">No other Kallibr courses on record.</span>'}</td></tr>`;
-    return `<tbody class="student-block${g.rows.length > 1 ? ' multi' : ''}">${body}${hist}</tbody>`;
+    return head + blocks;
   }).join('');
 
   box.innerHTML = `<div class="table-wrap" style="margin-bottom:20px"><div class="table-scroll"><table class="table">
-      <thead><tr>${th('student', 'Student')}${th('refresher', 'Refresher')}${th('last_done', 'Last done')}${th('due', 'Due')}${th('status', 'Status')}<th>Outcome</th></tr></thead>
-      ${rows || `<tbody><tr><td colspan="6" class="muted">${lines.length ? 'No refreshers match these filters.' : 'No refreshers on this card.'}</td></tr></tbody>`}
+      <thead><tr>${canLog ? '<th class="tick-col" aria-label="Tick"></th>' : ''}${th('student', 'Student')}${th('refresher', 'Refresher')}${th('last_done', 'Last done')}${th('due', 'Due')}${th('status', 'Status')}<th>Outcome</th></tr></thead>
+      ${rows || `<tbody><tr><td colspan="${cols}" class="muted">${lines.length ? 'No refreshers match these filters.' : 'No refreshers on this card.'}</td></tr></tbody>`}
     </table></div></div>`;
   document.querySelectorAll('.line-outcome').forEach((s) => { s.value = v.sel[s.dataset.line] || ''; });
+  document.querySelectorAll('.line-tick').forEach((b) => { b.checked = v.ticked.has(b.dataset.line); });
+  updateTickUI();
   updateSelCount();
+}
+// Ticks: each section's tick-all box (all, some or none), and the bulk outcome's label and hint.
+function updateTickUI() {
+  const v = S.cardView;
+  if (!v) return;
+  document.querySelectorAll('.section-tick').forEach((cb) => {
+    const boxes = [...document.querySelectorAll(`.line-tick[data-sec="${CSS.escape(cb.dataset.section)}"]`)];
+    const on = boxes.filter((b) => b.checked).length;
+    cb.checked = boxes.length > 0 && on === boxes.length;
+    cb.indeterminate = on > 0 && on < boxes.length;
+    cb.disabled = !boxes.length;
+  });
+  const label = document.querySelector('label[for="apply-all"]'), hint = $('apply-hint');
+  if (!label || !hint) return;
+  const n = v.ticked.size;
+  const showing = new Set([...document.querySelectorAll('tbody.student-block:not(.hidden) .line-tick')].map((b) => b.dataset.line));
+  const away = [...v.ticked].filter((id) => !showing.has(id)).length;
+  label.textContent = n ? `Apply one outcome to the ${n} ticked` : 'Apply one outcome to all shown';
+  hint.textContent = n
+    ? `Fills just the ticked refreshers${away ? ` (${away} of them hidden by the filters or a collapsed section)` : ''}. Untick them all to fill every open one showing instead. You can still change single rows before saving.`
+    : 'Fills every open refresher showing in the table (filters and collapsed sections narrow it), or tick some to fill just those. You can still change single rows before saving.';
 }
 // "📋 Copy for email": the open refreshers currently shown in the card's table (filters and sort applied)
 async function copyForEmail() {
   if (!S.cardData) return;
   const { lines, students } = S.cardData;
   const t = today(), v = S.cardView;
-  const shown = RC.sortGroups(RC.filterGroups(RC.groupLines(lines, students, t), v.filters, t), v.sort.key, v.sort.dir);
-  const table = RC.emailTable(shown);
+  const all = RC.groupLines(lines, students, t);
+  const pick = v.ticked.size
+    ? RC.keepRows(all, (r) => v.ticked.has(String(r.id)))
+    : RC.keepRows(RC.filterGroups(all, v.filters, t), (r) => !S.cardSectionsCollapsed.has(RC.sectionOf(r)));
+  const table = RC.emailTable(RC.sortGroups(pick, v.sort.key, v.sort.dir));
   if (!table.count) { toast('Nothing to copy: no refreshers left to book in the table'); return; }
   const done = () => toast(`Copied ${table.count} refresher${table.count === 1 ? '' : 's'} ✓ Paste into your email`);
   try {
@@ -1586,10 +1657,10 @@ function updateSelCount() {
   const box = $('sel-count');
   if (!box || !S.cardView) return;
   const chosen = Object.entries(S.cardView.sel).filter(([, val]) => val).map(([id]) => id);
-  const onScreen = new Set([...document.querySelectorAll('.line-outcome')].map((s) => s.dataset.line));
+  const onScreen = new Set([...document.querySelectorAll('tbody.student-block:not(.hidden) .line-outcome')].map((s) => s.dataset.line));
   const hidden = chosen.filter((id) => !onScreen.has(id)).length;
   box.textContent = chosen.length
-    ? `${chosen.length} refresher${chosen.length === 1 ? '' : 's'} chosen${hidden ? ` (${hidden} hidden by the filters)` : ''}` : '';
+    ? `${chosen.length} refresher${chosen.length === 1 ? '' : 's'} chosen${hidden ? ` (${hidden} hidden by the filters or a collapsed section)` : ''}` : '';
 }
 function showSaveMsg(kind, text) {
   const box = $('save-msg');
@@ -1622,6 +1693,7 @@ async function saveCall(dncCard) {
   const skipped = (data && data.skipped_line_ids) || [];
   const notice = RC.skippedNotice(skipped, S.cardData.lines, S.cardData.students);
   S.cardView.sel = {};
+  S.cardView.ticked = new Set();                              // saving clears the ticks
   S.cardView.noCall = false;                                 // the next entry starts as a call again
   toast(RC.logWording(noCall).toast);
   await renderCard(key);
@@ -1671,6 +1743,16 @@ function onAction(act, btn) {
       break;
     }
     case 'card-clear': S.cardView.filters = newCardView().filters; drawCardTable(); break;
+    case 'card-section': {
+      const k = btn.dataset.section, set = S.cardSectionsCollapsed;
+      if (set.has(k)) set.delete(k); else set.add(k);
+      try { localStorage.setItem('rc.cardSectionsCollapsed', JSON.stringify([...set])); } catch { /* storage blocked: this visit only */ }
+      btn.setAttribute('aria-expanded', set.has(k) ? 'false' : 'true');
+      document.querySelectorAll(`tbody.student-block[data-sec="${CSS.escape(k)}"]`).forEach((b) => b.classList.toggle('hidden', set.has(k)));
+      updateTickUI();
+      updateSelCount();
+      break;
+    }
     case 'copy-email': copyForEmail(); break;
     case 'assign': cardRpc('assign_card', { p_card_key: S.cardKey, p_staff_id: $('assign-to').value || null }, 'Card assigned ✓'); break;
     case 'clear-dnc': cardRpc('clear_do_not_call', { p_card_key: S.cardKey }, 'Do not call cleared ✓'); break;
@@ -1971,11 +2053,26 @@ document.addEventListener('input', (e) => {
 });
 document.addEventListener('change', (e) => {
   if (e.target.id === 'apply-all' && e.target.value) {
-    document.querySelectorAll('.line-outcome[data-open="1"]').forEach((s) => {
-      s.value = e.target.value;
-      S.cardView.sel[s.dataset.line] = e.target.value;
-    });
+    const v = S.cardView, val = e.target.value;
+    const ids = v.ticked.size ? [...v.ticked]
+      : [...document.querySelectorAll('tbody.student-block:not(.hidden) .line-outcome[data-open="1"]')].map((s) => s.dataset.line);
+    for (const id of ids) v.sel[id] = val;
+    document.querySelectorAll('.line-outcome').forEach((s) => { s.value = v.sel[s.dataset.line] || ''; });
+    e.target.value = '';
+    toast(ids.length ? `${RC.outcomeLabel(val)} set on ${ids.length} refresher${ids.length === 1 ? '' : 's'}` : 'No open refreshers showing to fill');
     updateSelCount();
+  }
+  if (e.target.classList && e.target.classList.contains('line-tick')) {
+    if (e.target.checked) S.cardView.ticked.add(e.target.dataset.line); else S.cardView.ticked.delete(e.target.dataset.line);
+    updateTickUI();
+  }
+  if (e.target.classList && e.target.classList.contains('section-tick')) {
+    const on = e.target.checked;
+    document.querySelectorAll(`.line-tick[data-sec="${CSS.escape(e.target.dataset.section)}"]`).forEach((b) => {
+      b.checked = on;
+      if (on) S.cardView.ticked.add(b.dataset.line); else S.cardView.ticked.delete(b.dataset.line);
+    });
+    updateTickUI();
   }
   if (e.target.classList && e.target.classList.contains('line-outcome')) {
     S.cardView.sel[e.target.dataset.line] = e.target.value;

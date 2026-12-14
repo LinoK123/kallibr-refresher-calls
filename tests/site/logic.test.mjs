@@ -108,6 +108,29 @@ const LINES = [L(13, 2, 'Heights', '2027-01-10'), L(12, 1, 'Heights', '2026-03-0
 const STUDENTS = [{ contact_id: 1, full_name: 'Sam Lee' }, { contact_id: 2, full_name: 'Kim Tran' },
                   { contact_id: 3, full_name: 'Ali Khan' }, { contact_id: 4, full_name: 'No Lines' }];
 
+// ---------- Card page: status sections and ticks ----------
+test('sectionOf: the status, or out when outside the window', () => {
+  assert.deepEqual(['not_called', 'pending', 'won', 'lost'].map((s) => RC.sectionOf(L(1, 1, 'Heights', '2026-01-01', s))),
+    ['not_called', 'pending', 'won', 'lost']);
+  assert.equal(RC.sectionOf(L(1, 1, 'Heights', '2026-01-01', 'pending', { in_window: false })), 'out');
+  assert.equal(RC.sectionOf(L(1, 1, 'Heights', '2026-01-01', 'won', { in_window: undefined })), 'won');
+});
+
+test('splitSections splits a student across sections and keeps order', () => {
+  const lines = [L(1, 1, 'Heights', '2026-03-07', 'pending'), L(2, 1, 'Confined Space', '2026-02-05'),
+                 L(3, 2, 'Heights', '2026-01-01', 'not_called', { in_window: false }), L(4, 3, 'Heights', '2025-12-01', 'won')];
+  const s = RC.splitSections(RC.groupLines(lines, STUDENTS, T));
+  assert.deepEqual(plain(s.map((x) => [x.key, x.count, x.groups.map((g) => [g.contact_id, g.rows.map((r) => r.id), g.openCount])])),
+    [['not_called', 1, [[1, [2], 2]]], ['pending', 1, [[1, [1], 2]]], ['won', 1, [[3, [4], 0]]], ['out', 1, [[2, [3], 0]]]]);
+  assert.deepEqual(plain(s.map((x) => x.label)), ['Not called', 'Pending', 'Won', 'Out of window']);
+  assert.deepEqual(plain(RC.CARD_SECTIONS.map(([k]) => k)), ['not_called', 'pending', 'won', 'lost', 'out']);
+});
+
+test('keepRows drops students left empty', () => {
+  const kept = RC.keepRows(RC.groupLines(LINES, STUDENTS, T), (r) => r.status === 'not_called');
+  assert.deepEqual(plain(kept.map((g) => [g.contact_id, g.rows.map((r) => r.id)])), [[1, [12]], [2, [13]]]);
+});
+
 test('groupLines counts open refreshers', () => {
   assert.deepEqual(plain(RC.groupLines(LINES, STUDENTS, T).map((x) => [x.contact_id, x.openCount])), [[1, 2], [2, 1], [3, 0]]);   // 3's only refresher is won
 });
