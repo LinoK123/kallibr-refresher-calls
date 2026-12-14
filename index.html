@@ -98,10 +98,17 @@ a:hover{text-decoration:underline;}
 .section-title::after{content:'';flex:1;height:1px;background:var(--border);}
 .section-toggle{width:100%;background:none;border:none;padding:0;font-family:inherit;text-align:left;cursor:pointer;}
 .section-toggle:hover{color:var(--text);}
-.section-toggle .chev{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;font-size:1.05rem;line-height:1;
-  color:var(--text);transition:transform 0.16s;}
 .section-toggle[aria-expanded="false"]{margin-bottom:0;}
-.section-toggle[aria-expanded="false"] .chev{transform:rotate(-90deg);}
+/* Collapse chevron: a soft lavender disc with a rounded arrow that swings round (points right when shut) */
+.chev{display:inline-flex;align-items:center;justify-content:center;flex:none;width:22px;height:22px;border-radius:50%;
+  background:var(--lav);color:var(--brand-deep);transition:transform 0.3s cubic-bezier(.34,1.4,.64,1),background-color 0.15s,color 0.15s;}
+.chev svg{width:12px;height:12px;display:block;}
+[aria-expanded="false"] > .chev{transform:rotate(-90deg);}
+.section-toggle:hover .chev,.section-toggle-btn:hover .chev{background:var(--brand-deep);color:#fff;}
+/* Small version, no disc: the Courses link on the card page */
+.chev-sm{width:14px;height:14px;background:none;color:inherit;vertical-align:-2px;margin-left:2px;}
+.chev-sm svg{width:10px;height:10px;}
+@media (prefers-reduced-motion: reduce){.chev{transition:none;}}
 /* Gradient hero banner */
 .hero{background:linear-gradient(135deg,var(--lav) 0%,var(--sky) 100%);border-radius:var(--radius2);padding:28px 32px;margin-bottom:20px;border:1.5px solid var(--border);}
 .hero h2{font-family:var(--font-display);font-size:1.5rem;font-weight:400;margin-bottom:6px;}
@@ -315,8 +322,6 @@ a:hover{text-decoration:underline;}
 .section-head{display:flex;align-items:center;gap:12px;}
 .section-toggle-btn{display:inline-flex;align-items:center;gap:8px;background:none;border:none;padding:0;font-family:inherit;font-size:0.74rem;
   font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--text);cursor:pointer;}
-.section-toggle-btn .chev{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;font-size:1.05rem;line-height:1;transition:transform 0.16s;}
-.section-toggle-btn[aria-expanded="false"] .chev{transform:rotate(-90deg);}
 .table .tick-col,.table .tick-cell{width:34px;padding-right:0;}
 /* Coming up page: one card per organisation, a heading per booker, their students under it */
 .cu-org{padding:0;overflow:hidden;}
@@ -461,7 +466,8 @@ a:hover{text-decoration:underline;}
         <select class="form-select" id="mine-who" style="width:auto;min-width:200px"></select></div>
     </div>
     <div class="card"><button type="button" class="section-title section-toggle" id="mine-callbacks-title" data-act="mine-callbacks-toggle"
-      aria-expanded="true" aria-controls="mine-callbacks">📅 Your call-backs</button><div id="mine-callbacks"></div></div>
+      aria-expanded="true" aria-controls="mine-callbacks"><span class="chev" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M4 6l4 4 4-4" fill="none"
+      stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span id="mine-callbacks-label">📅 Your call-backs</span></button><div id="mine-callbacks"></div></div>
     <div class="filter-row" id="mine-view"></div>
     <div class="filter-row" id="mine-filters">
       <button class="pill" data-filter="state" data-value="QLD">QLD</button>
@@ -1148,6 +1154,9 @@ const STATE_TAG = { QLD: 'tag-rose', NSW: 'tag-blue', VIC: 'tag-violet', 'G+L': 
 const KIND_LABEL = { booker: '📋 Booker', organisation: '🏢 Organisation', individual: '👤 Individual' };
 const $ = (id) => document.getElementById(id);
 const esc = RC.esc;
+// Collapse chevron. The button's aria-expanded turns it, so keep the same element in place to let it swing.
+const chev = (small) => `<span class="chev${small ? ' chev-sm' : ''}" aria-hidden="true"><svg viewBox="0 0 16 16">`
+  + '<path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>';
 
 const S = {
   sb: null, me: null, cards: [], staff: [], lastOk: null, page: 'queue', prevPage: 'queue', cardKey: null,
@@ -1457,7 +1466,8 @@ function renderMine() {
   const cbTitle = $('mine-callbacks-title');
   cbTitle.setAttribute('aria-expanded', String(!S.callbacksCollapsed));
   cbTitle.title = S.callbacksCollapsed ? 'Show call-backs' : 'Hide call-backs';
-  cbTitle.innerHTML = `<span class="chev" aria-hidden="true">▼</span> ${mine ? '📅 Your call-backs' : '📅 Call-backs'}${cb.total ? ` · ${cb.total}` : ''}`
+  // Only the words change, so the chevron stays put and swings when aria-expanded flips
+  $('mine-callbacks-label').innerHTML = `${mine ? '📅 Your call-backs' : '📅 Call-backs'}${cb.total ? ` · ${cb.total}` : ''}`
     + (cb.overdue ? ` <span class="badge badge-danger">${cb.overdue} overdue</span>` : '')
     + (cb.today ? ` <span class="badge badge-warning">${cb.today} today</span>` : '');
   $('mine-callbacks').classList.toggle('hidden', S.callbacksCollapsed);
@@ -1730,13 +1740,13 @@ function drawCardTable() {
       ? `<input type="checkbox" class="section-tick" data-section="${esc(sec.key)}" aria-label="Tick every ${esc(sec.label)} refresher showing">` : '';
     const head = `<tbody class="section-block"><tr><td colspan="${cols}"><div class="section-head">${tickAll}
       <button type="button" class="section-toggle-btn" data-act="card-section" data-section="${esc(sec.key)}" aria-expanded="${shut ? 'false' : 'true'}">
-        <span class="chev" aria-hidden="true">▼</span>${esc(sec.label)} · ${sec.count} refresher${sec.count === 1 ? '' : 's'}</button></div></td></tr></tbody>`;
+        ${chev()}${esc(sec.label)} · ${sec.count} refresher${sec.count === 1 ? '' : 's'}</button></div></td></tr></tbody>`;
     const blocks = sec.groups.map((g) => {
       const label = RC.dueForLabel(g.openCount);
       const histId = `${sec.key}:${g.contact_id}`;
       const studentCell = `<td class="student-cell" rowspan="${g.rows.length}">
         <a href="${esc(RC.profileUrl(g.contact_id))}" target="_blank" rel="noopener" class="cell-name">${esc(g.full_name)} →</a>
-        <button class="link-btn" data-act="toggle-hist" data-cid="${esc(histId)}">Courses ▸</button>
+        <button class="link-btn" data-act="toggle-hist" data-cid="${esc(histId)}" aria-expanded="false">Courses${chev(true)}</button>
         ${label ? `<div><span class="badge badge-purple">${esc(label)}</span></div>` : ''}</td>`;
       const body = g.rows.map((r, i) => {
         const due = RC.dueLabel(r.due_date, t);
@@ -1905,7 +1915,7 @@ function onAction(act, btn) {
     case 'dnc-cancel': $('dnc-modal').classList.remove('open'); break;
     case 'toggle-hist': {
       const row = document.querySelector(`tr[data-hist="${CSS.escape(btn.dataset.cid)}"]`);
-      if (row) { row.classList.toggle('hidden'); btn.textContent = row.classList.contains('hidden') ? 'Courses ▸' : 'Courses ▾'; }
+      if (row) { row.classList.toggle('hidden'); btn.setAttribute('aria-expanded', String(!row.classList.contains('hidden'))); }
       break;
     }
     case 'card-sort': {
