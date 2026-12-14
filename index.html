@@ -301,6 +301,13 @@ a:hover{text-decoration:underline;}
 .line-hint{display:block;font-size:0.7rem;color:var(--text2);margin-top:2px;}
 .hist-row td{background:var(--cream);font-size:0.78rem;}
 .hist-row:hover td{background:var(--cream) !important;}
+/* Card page: one block per student (their refresher rows, then their course history). No lines inside a block,
+   a clearer line between students, a bar down the name of a student with more than one row, block hover. */
+.table tbody.student-block td{border-bottom:none;}
+.table tbody.student-block + tbody.student-block{border-top:1.5px solid var(--border);}
+.table tbody.student-block:hover td{background:var(--row-hover);}
+.table .student-cell{vertical-align:top;}
+.table tbody.student-block.multi .student-cell{box-shadow:inset 3px 0 0 var(--lav2);}
 .table .form-select{padding:6px 30px 6px 10px;font-size:0.78rem;min-width:190px;}
 .log-notes{white-space:pre-wrap;word-break:break-word;}
 .log-outcomes{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px;}
@@ -716,10 +723,12 @@ const RC = (() => {
       const sorted = [...rows].sort((a, b) => cmp(a.due_date, b.due_date) || cmp(a.refresher_type, b.refresher_type));
       const open = sorted.filter(isOpen);
       return { contact_id: contactId, full_name: names.get(contactId) || `Contact ${contactId}`,
-               dueForBoth: open.length >= 2, rows: sorted, firstOpenDue: open.length ? open[0].due_date : null };
+               dueForBoth: open.length >= 2, openCount: open.length, rows: sorted, firstOpenDue: open.length ? open[0].due_date : null };
     });
     return groups.sort((a, b) => cmp(a.firstOpenDue, b.firstOpenDue) || cmp(a.full_name, b.full_name));
   }
+  // The card page's badge under a student due for more than one refresher.
+  const dueForLabel = (n) => (n >= 3 ? `Due for all ${n}` : n === 2 ? 'Due for both' : '');
 
   // Card view filters: rows that don't match are hidden; a student left with none is hidden.
   // Badges such as "Due for both" keep describing all of the student's refreshers.
@@ -991,7 +1000,7 @@ const RC = (() => {
   };
 
   return { PROFILE_URL, profileUrl, esc, sydneyToday, cleanCode, authLinkError, signInError, fmtMonth, fmtDate, fmtDateTime, dueLabel, sortQueue, filterCards,
-           queueCards, assignedCards, myCards, heldCards, noLogCards, finishedCards, callbackCounts, callbackDue, skippedNotice, staleBanner, OUTCOMES, STATUS_BADGE, outcomeLabel, isOpen, groupLines,
+           queueCards, assignedCards, myCards, heldCards, noLogCards, finishedCards, callbackCounts, callbackDue, skippedNotice, staleBanner, OUTCOMES, STATUS_BADGE, outcomeLabel, isOpen, groupLines, dueForLabel,
            filterGroups, sortGroups, cardSummary, emailTable,
            buildOutcomes, validateCallLog, logWording, SEGMENTS, cohortChart, kpis, periodStart, fmtRate, withHeld,
            weekStarts, weeklySeries, personTiles, teamComparison, teamTotals, sortCards, nextSort, callbackList, fmtWeekday, pageOf,
@@ -1501,15 +1510,17 @@ function drawCardTable() {
     return `<th class="sortable" data-act="card-sort" data-sort="${key}" aria-sort="${on ? (v.sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}"
       title="Sort by ${label.toLowerCase()}">${label}${on ? (v.sort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>`;
   };
-  const bothBadge = '<span class="badge badge-purple">Due for both</span>';
-  const rows = shown.map((g) => g.rows.map((r, i) => {
+  // One block (tbody) per student: the name cell spans their rows, then their course-history row follows.
+  // The badge describes all their open refreshers, whatever the filters show.
+  const rows = shown.map((g) => {
+    const label = RC.dueForLabel(g.openCount);
+    const studentCell = `<td class="student-cell" rowspan="${g.rows.length}">
+      <a href="${esc(RC.profileUrl(g.contact_id))}" target="_blank" rel="noopener" class="cell-name">${esc(g.full_name)} →</a>
+      <button class="link-btn" data-act="toggle-hist" data-cid="${esc(g.contact_id)}">Courses ▸</button>
+      ${label ? `<div><span class="badge badge-purple">${esc(label)}</span></div>` : ''}</td>`;
+    const body = g.rows.map((r, i) => {
     const due = RC.dueLabel(r.due_date, t);
     const [badgeClass, badgeText] = RC.STATUS_BADGE[r.status] || ['badge-neutral', r.status];
-    const student = i === 0
-      ? `<a href="${esc(RC.profileUrl(g.contact_id))}" target="_blank" rel="noopener" class="cell-name">${esc(g.full_name)} →</a>
-         <button class="link-btn" data-act="toggle-hist" data-cid="${esc(g.contact_id)}">Courses ▸</button>
-         ${g.dueForBoth && g.rows.length === 1 ? `<div>${bothBadge}</div>` : ''}`
-      : (g.dueForBoth && RC.isOpen(r) ? bothBadge : '');
     const hint = r.refresher_type === 'HSR' && r.attendance_confirmed === false ? '<span class="line-hint">attendance not confirmed</span>' : '';
     const tent = r.tentative && RC.isOpen(r) ? '<span class="line-hint">🟡 tentative booking</span>' : '';
     const last = r.outcome && r.status !== 'not_called' ? `<span class="line-hint">${esc(RC.outcomeLabel(r.outcome))}</span>` : '';
@@ -1517,21 +1528,23 @@ function drawCardTable() {
     let action = '';
     if (r.status === 'won') action = `Booked for ${esc(r.won_class_date ? RC.fmtDate(r.won_class_date) : 'a class')}`;
     else if (canLog && r.in_window !== false) action = outcomeSelect(r);
-    return `<tr>
-      <td>${student}</td>
+    return `<tr>${i === 0 ? studentCell : ''}
       <td>${esc(r.refresher_type)}${hint}${tent}</td>
       <td>${esc(RC.fmtMonth(r.last_done))}</td>
       <td><span class="badge ${due.overdue ? 'badge-danger' : 'badge-neutral'}">${esc(due.text)}</span></td>
       <td><span class="badge ${badgeClass}">${esc(badgeText)}</span>${last}${window}</td>
       <td>${action}</td></tr>`;
-  }).join('') + `<tr class="hist-row hidden" data-hist="${esc(g.contact_id)}"><td colspan="6">${
-    (histBy.get(g.contact_id) || []).slice().sort((a, b) => (a.completed_on < b.completed_on ? 1 : -1))
-      .map((h) => `${esc(h.course_name)} <span class="muted">${esc(RC.fmtDate(h.completed_on))}</span>`).join('<br>')
-    || '<span class="muted">No other Kallibr courses on record.</span>'}</td></tr>`).join('');
+    }).join('');
+    const hist = `<tr class="hist-row hidden" data-hist="${esc(g.contact_id)}"><td colspan="6">${
+      (histBy.get(g.contact_id) || []).slice().sort((a, b) => (a.completed_on < b.completed_on ? 1 : -1))
+        .map((h) => `${esc(h.course_name)} <span class="muted">${esc(RC.fmtDate(h.completed_on))}</span>`).join('<br>')
+      || '<span class="muted">No other Kallibr courses on record.</span>'}</td></tr>`;
+    return `<tbody class="student-block${g.rows.length > 1 ? ' multi' : ''}">${body}${hist}</tbody>`;
+  }).join('');
 
   box.innerHTML = `<div class="table-wrap" style="margin-bottom:20px"><div class="table-scroll"><table class="table">
       <thead><tr>${th('student', 'Student')}${th('refresher', 'Refresher')}${th('last_done', 'Last done')}${th('due', 'Due')}${th('status', 'Status')}<th>Outcome</th></tr></thead>
-      <tbody>${rows || `<tr><td colspan="6" class="muted">${lines.length ? 'No refreshers match these filters.' : 'No refreshers on this card.'}</td></tr>`}</tbody>
+      ${rows || `<tbody><tr><td colspan="6" class="muted">${lines.length ? 'No refreshers match these filters.' : 'No refreshers on this card.'}</td></tr></tbody>`}
     </table></div></div>`;
   document.querySelectorAll('.line-outcome').forEach((s) => { s.value = v.sel[s.dataset.line] || ''; });
   updateSelCount();

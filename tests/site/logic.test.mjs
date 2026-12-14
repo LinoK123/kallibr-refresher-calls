@@ -108,6 +108,14 @@ const LINES = [L(13, 2, 'Heights', '2027-01-10'), L(12, 1, 'Heights', '2026-03-0
 const STUDENTS = [{ contact_id: 1, full_name: 'Sam Lee' }, { contact_id: 2, full_name: 'Kim Tran' },
                   { contact_id: 3, full_name: 'Ali Khan' }, { contact_id: 4, full_name: 'No Lines' }];
 
+test('groupLines counts open refreshers', () => {
+  assert.deepEqual(plain(RC.groupLines(LINES, STUDENTS, T).map((x) => [x.contact_id, x.openCount])), [[1, 2], [2, 1], [3, 0]]);   // 3's only refresher is won
+});
+
+test('dueForLabel: both for two, all N from three', () => {
+  assert.deepEqual([0, 1, 2, 3].map((n) => RC.dueForLabel(n)), ['', '', 'Due for both', 'Due for all 3']);
+});
+
 test('groupLines sorts and flags due-for-both', () => {
   // student 1: Confined Space due 2026-02-05 (open) + Heights due 2026-03-07 (open); student 2: Heights due 2027-01-10 (open); student 3: Heights won
   const g = RC.groupLines(LINES, STUDENTS, T);
