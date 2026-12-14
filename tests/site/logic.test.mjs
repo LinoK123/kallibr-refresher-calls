@@ -520,3 +520,85 @@ test('pageOf: 25 a page, the page kept in range, and the row numbers shown', () 
   assert.deepEqual([none.rows.length, none.page, none.pages, none.from, none.to], [0, 0, 1, 0, 0]);
   assert.equal(RC.pageOf(list, 0, 100).pages, 2);           // page size can be given
 });
+
+// ---------- Coming up page ----------
+test("addMonths clamps to the month's end", () => {
+  assert.equal(RC.addMonths('2026-12-14', 4), '2027-04-14');
+  assert.equal(RC.addMonths('2026-10-31', 4), '2027-02-28');
+  assert.equal(RC.addMonths('2027-11-30', 3), '2028-02-29');
+});
+
+const CUL = (id, contact_id, refresher_type, due_date, status = 'not_called', extra = {}) =>
+  ({ id, contact_id, refresher_type, due_date, status, in_window: true, last_done: '2025-01-01', ...extra });
+
+test('comingUpMonths: this month to the horizon with counts and the part-month note', () => {
+  const lines = [CUL(1, 1, 'Heights', '2026-12-03'), CUL(2, 1, 'Heights', '2027-01-20', 'pending'), CUL(3, 2, 'HSR', '2027-01-02'),
+                 CUL(4, 2, 'Heights', '2027-01-05', 'won'), CUL(5, 3, 'Heights', '2026-11-30'), CUL(6, 3, 'HSR', '2027-04-10')];
+  assert.deepEqual(plain(RC.comingUpMonths(lines, '2026-12-14')), [
+    { month: '2026-12', label: 'Dec 2026', note: '', count: 1 }, { month: '2027-01', label: 'Jan 2027', note: '', count: 2 },
+    { month: '2027-02', label: 'Feb 2027', note: '', count: 0 }, { month: '2027-03', label: 'Mar 2027', note: '', count: 0 },
+    { month: '2027-04', label: 'Apr 2027', note: 'to 14 Apr', count: 1 }]);
+  const last = RC.comingUpMonths([], '2026-12-31');
+  assert.deepEqual(plain(last.map((m) => [m.month, m.note])).slice(-1), [['2027-04', '']]);
+});
+
+// students and cards for the grouping tests
+const CU_STUDENTS = [
+  { contact_id: 1, full_name: 'Amy Ash', org_name: 'Acme Civil', card_key: 'B:10' },
+  { contact_id: 2, full_name: 'Ben Bay', org_name: ' acme civil ', card_key: 'B:10' },
+  { contact_id: 3, full_name: 'Cat Cox', org_name: 'Acme Civil', card_key: 'S:3' },
+  { contact_id: 4, full_name: 'Dan Dee', org_name: 'Zed Group', card_key: 'B:10' },
+  { contact_id: 5, full_name: 'Eli Eng', org_name: null, card_key: 'S:5' },
+  { contact_id: 6, full_name: 'Fay Fox', org_name: 'Acme Civil', card_key: 'B:20' },
+  { contact_id: 7, full_name: 'Gus Gill', org_name: 'Acme Civil', card_key: 'O:acme' },
+];
+const CU_CARDS = [
+  { card_key: 'B:10', kind: 'booker', target_name: 'Jane Booker', claimed_by: null },
+  { card_key: 'B:20', kind: 'booker', target_name: 'Abe Booker', claimed_by: 'u1' },
+  { card_key: 'S:3', kind: 'individual', target_name: 'Cat Cox', claimed_by: 'u2' },
+  { card_key: 'S:5', kind: 'individual', target_name: 'Eli Eng', claimed_by: null },
+  { card_key: 'O:acme', kind: 'organisation', target_name: 'Acme Civil', claimed_by: null },
+];
+const CU_LINES = [
+  CUL(1, 1, 'Heights', '2027-01-20'), CUL(2, 1, 'Confined Space', '2027-01-05', 'pending'), CUL(3, 2, 'HSR', '2027-01-09'),
+  CUL(4, 3, 'Heights', '2027-01-15'), CUL(5, 4, 'Heights', '2027-01-25'), CUL(6, 5, 'HSR', '2027-01-03'),
+  CUL(7, 6, 'Heights', '2027-01-28'), CUL(8, 7, 'Heights', '2027-01-29'),
+  CUL(9, 6, 'HSR', '2027-01-10', 'won'), CUL(10, 6, 'Confined Space', '2027-01-11', 'lost'),
+  CUL(11, 7, 'HSR', '2027-01-12', 'not_called', { in_window: false }), CUL(12, 2, 'Heights', '2026-12-20'), CUL(13, 4, 'HSR', '2026-11-01'),
+];
+const shape = (r) => r.orgs.map((o) => [o.name, o.refreshers, o.students,
+  o.groups.map((g) => [g.kind, g.name, g.refreshers, g.students.map((s) => [s.full_name, s.rows.map((x) => x.id)])])]);
+
+test('comingUp groups by organisation then booker', () => {
+  const r = RC.comingUp(CU_LINES, CU_STUDENTS, CU_CARDS, { month: '2027-01' }, '2026-12-14');
+  assert.deepEqual(plain(shape(r)), [
+    ['Acme Civil', 6, 5, [
+      ['booker', 'Jane Booker', 3, [['Amy Ash', [2, 1]], ['Ben Bay', [3]]]],
+      ['booker', 'Abe Booker', 1, [['Fay Fox', [7]]]],
+      ['organisation', 'Acme Civil', 1, [['Gus Gill', [8]]]],
+      ['self', 'Books themselves', 1, [['Cat Cox', [4]]]]]],
+    ['Zed Group', 1, 1, [['booker', 'Jane Booker', 1, [['Dan Dee', [5]]]]]],
+    ['No organisation', 1, 1, [['self', 'Books themselves', 1, [['Eli Eng', [6]]]]]],
+  ]);
+  assert.deepEqual(plain(r.totals), { refreshers: 8, students: 7, orgs: 2 });
+  assert.equal(r.orgs[0].groups[0].card.card_key, 'B:10');
+  assert.equal(r.orgs[0].groups[3].card, null);
+  assert.equal(r.orgs[0].groups[3].students[0].card.card_key, 'S:3');
+  // All coming up: from this month on, earlier months still left out
+  const all = RC.comingUp(CU_LINES, CU_STUDENTS, CU_CARDS, { month: 'all' }, '2026-12-14');
+  assert.deepEqual(plain(all.totals), { refreshers: 9, students: 7, orgs: 2 });
+});
+
+test('comingUp filters by type, status, the queue and search', () => {
+  const run = (f) => plain(shape(RC.comingUp(CU_LINES, CU_STUDENTS, CU_CARDS, { month: '2027-01', ...f }, '2026-12-14')));
+  assert.deepEqual(run({ type: 'HSR' }), [
+    ['Acme Civil', 1, 1, [['booker', 'Jane Booker', 1, [['Ben Bay', [3]]]]]],
+    ['No organisation', 1, 1, [['self', 'Books themselves', 1, [['Eli Eng', [6]]]]]]]);
+  assert.deepEqual(run({ status: 'pending' }), [['Acme Civil', 1, 1, [['booker', 'Jane Booker', 1, [['Amy Ash', [2]]]]]]]);
+  const queue = run({ queue: true });
+  assert.deepEqual(queue.map((o) => [o[0], o[3].map((g) => g[1])]),
+    [['Acme Civil', ['Jane Booker', 'Acme Civil']], ['Zed Group', ['Jane Booker']], ['No organisation', ['Books themselves']]]);
+  assert.deepEqual(run({ search: 'ZED' }).map((o) => o[0]), ['Zed Group']);
+  assert.deepEqual(run({ search: 'jane' }).map((o) => [o[0], o[2]]), [['Acme Civil', 2], ['Zed Group', 1]]);
+  assert.deepEqual(run({ search: 'fay' }), [['Acme Civil', 1, 1, [['booker', 'Abe Booker', 1, [['Fay Fox', [7]]]]]]]);
+});

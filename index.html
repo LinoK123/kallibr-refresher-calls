@@ -318,6 +318,18 @@ a:hover{text-decoration:underline;}
 .section-toggle-btn .chev{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;font-size:1.05rem;line-height:1;transition:transform 0.16s;}
 .section-toggle-btn[aria-expanded="false"] .chev{transform:rotate(-90deg);}
 .table .tick-col,.table .tick-cell{width:34px;padding-right:0;}
+/* Coming up page: one card per organisation, a heading per booker, their students under it */
+.cu-org{padding:0;overflow:hidden;}
+.cu-org-head{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:14px 20px;background:var(--section-bg);border-bottom:1.5px solid var(--border);}
+.cu-org-name{font-weight:700;font-size:0.98rem;}
+.cu-org-meta{font-size:0.8rem;color:var(--text2);}
+.cu-group + .cu-group{border-top:1.5px solid var(--border);}
+.cu-group-head{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:12px 20px 2px;font-size:0.86rem;}
+.cu-group-name{font-weight:600;}
+.cu-holder{font-size:0.78rem;color:var(--text2);}
+.cu-table{table-layout:fixed;min-width:880px;}
+.cu-table td{vertical-align:top;}
+.cu-table td.cu-student,.cu-table td.cu-card{word-break:break-word;}
 .line-tick,.section-tick{width:16px;height:16px;cursor:pointer;accent-color:var(--brand-deep);}
 .table .form-select{padding:6px 30px 6px 10px;font-size:0.78rem;min-width:190px;}
 .log-notes{white-space:pre-wrap;word-break:break-word;}
@@ -389,6 +401,7 @@ a:hover{text-decoration:underline;}
     <div class="nav-label">Calling</div>
     <button class="nav-item" data-nav="queue"><span class="icon">📞</span> Queue</button>
     <button class="nav-item" data-nav="mine"><span class="icon">🗂️</span> My cards <span class="nav-count hidden" id="mine-count"></span></button>
+    <button class="nav-item" data-nav="coming"><span class="icon">📅</span> Coming up</button>
     <div class="nav-label" style="margin-top:10px">Progress</div>
     <button class="nav-item" data-nav="dashboard"><span class="icon">📊</span> Dashboard</button>
     <button class="nav-item" data-nav="people"><span class="icon">👥</span> People</button>
@@ -475,6 +488,21 @@ a:hover{text-decoration:underline;}
       <button class="link-btn hidden" id="mine-clear" data-act="mine-clear">Clear filters</button>
     </div>
     <div id="mine-table"></div>
+  </div>
+
+  <!-- COMING UP -->
+  <div id="page-coming" class="page">
+    <div class="page-header">
+      <div><div class="page-title">Coming up</div><div class="page-subtitle">Open refreshers by the month they fall due, grouped by organisation, then booker. Won and lost ones are left out.</div></div>
+    </div>
+    <div class="filter-row" id="coming-months"></div>
+    <div class="filter-row" id="coming-filters"></div>
+    <div class="filter-row">
+      <input class="search-input" id="cu-search" style="max-width:320px" placeholder="🔍  Search organisation, booker or student…" aria-label="Search coming up">
+      <span class="muted" style="font-size:0.8rem" id="coming-total"></span>
+      <button class="link-btn hidden" id="cu-clear" data-act="cu-clear">Clear filters</button>
+    </div>
+    <div id="coming-body"></div>
   </div>
 
   <!-- CARD VIEW -->
@@ -754,6 +782,81 @@ const RC = (() => {
     }).filter((s) => s.count);
   }
 
+  // ---------- Coming up page ----------
+  const LOOKAHEAD_MONTHS = 4;   // the nightly update lists refreshers due up to today + this many months (push/config.py)
+  const lastDayOf = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();   // m is 1-12
+  // iso date plus n months, clamped to the end of the target month (as push/rules.py add_months)
+  function addMonths(iso, n) {
+    const y = +iso.slice(0, 4), m = +iso.slice(5, 7), d = +iso.slice(8, 10);
+    const total = y * 12 + (m - 1) + n, ny = Math.floor(total / 12), nm = (total % 12) + 1;
+    return `${ny}-${String(nm).padStart(2, '0')}-${String(Math.min(d, lastDayOf(ny, nm))).padStart(2, '0')}`;
+  }
+  // The month pills: this month to the last month the tool holds, each with its open refreshers; the last one
+  // says "to 14 Apr" when the look-ahead ends part way through it.
+  function comingUpMonths(lines, todayIso) {
+    const horizon = addMonths(todayIso, LOOKAHEAD_MONTHS), end = horizon.slice(0, 7);
+    const counts = new Map();
+    for (const l of lines) if (isOpen(l)) { const k = String(l.due_date).slice(0, 7); counts.set(k, (counts.get(k) || 0) + 1); }
+    const out = [];
+    for (let m = todayIso.slice(0, 7); m <= end; m = addMonths(`${m}-01`, 1).slice(0, 7)) {
+      const hd = +horizon.slice(8, 10);
+      const note = m === end && hd < lastDayOf(+m.slice(0, 4), +m.slice(5, 7)) ? `to ${hd} ${MONTHS[+m.slice(5, 7) - 1]}` : '';
+      out.push({ month: m, label: fmtMonth(`${m}-01`), note, count: counts.get(m) || 0 });
+    }
+    return out;
+  }
+  // Open refreshers due from this month on (one month, or 'all'), by the student's organisation (case and spaces
+  // ignored; none last), then by card: one group per booker or organisation card, and everyone who books
+  // themselves together at the end. Biggest first; students by earliest due, then name.
+  function comingUp(lines, students, cards, f = {}, todayIso) {
+    const from = `${todayIso.slice(0, 7)}-01`;
+    const studentBy = new Map(students.map((s) => [s.contact_id, s]));
+    const cardBy = new Map(cards.map((c) => [c.card_key, c]));
+    const q = String(f.search || '').trim().toLowerCase();
+    const tidy = (name) => String(name || '').trim().replace(/\s+/g, ' ');
+    // an organisation's name as most of its students have it spelt (whatever the filters leave)
+    const spellings = new Map();
+    for (const s of students) {
+      const n = tidy(s.org_name), k = n.toLowerCase();
+      if (!spellings.has(k)) spellings.set(k, new Map());
+      spellings.get(k).set(n, (spellings.get(k).get(n) || 0) + 1);
+    }
+    const orgLabel = (k) => [...(spellings.get(k) || new Map()).entries()].sort((a, b) => b[1] - a[1] || cmp(a[0], b[0]))[0][0];
+    const orgs = new Map();
+    for (const l of lines) {
+      if (!isOpen(l) || l.due_date < from) continue;
+      if (f.month && f.month !== 'all' && String(l.due_date).slice(0, 7) !== f.month) continue;
+      if ((f.type && l.refresher_type !== f.type) || (f.status && l.status !== f.status)) continue;
+      const s = studentBy.get(l.contact_id);
+      if (!s) continue;
+      const card = cardBy.get(s.card_key) || null;
+      if (f.queue && (!card || card.claimed_by)) continue;
+      const self = !card || card.kind === 'individual';
+      const orgName = tidy(s.org_name);
+      const groupName = self ? 'Books themselves' : String(card.target_name || '');
+      if (q && ![orgName, self ? '' : groupName, s.full_name].some((x) => String(x || '').toLowerCase().includes(q))) continue;
+      const orgKey = orgName.toLowerCase();
+      if (!orgs.has(orgKey)) orgs.set(orgKey, { key: orgKey, name: orgKey ? orgLabel(orgKey) : 'No organisation', groups: new Map() });
+      const groups = orgs.get(orgKey).groups, gKey = self ? 'self' : card.card_key;
+      if (!groups.has(gKey)) groups.set(gKey, { key: gKey, kind: self ? 'self' : card.kind, name: groupName, card: self ? null : card, students: new Map() });
+      const gs = groups.get(gKey).students;
+      if (!gs.has(s.contact_id)) gs.set(s.contact_id, { contact_id: s.contact_id, full_name: s.full_name, card, rows: [] });
+      gs.get(s.contact_id).rows.push(l);
+    }
+    const byDue = (a, b) => cmp(a.due_date, b.due_date) || cmp(a.refresher_type, b.refresher_type);
+    const out = [...orgs.values()].map((o) => {
+      const groups = [...o.groups.values()].map((g) => {
+        const studs = [...g.students.values()].map((s) => ({ ...s, rows: [...s.rows].sort(byDue) }))
+          .sort((a, b) => cmp(a.rows[0].due_date, b.rows[0].due_date) || cmp(a.full_name, b.full_name));
+        return { ...g, students: studs, refreshers: studs.reduce((n, s) => n + s.rows.length, 0) };
+      }).sort((a, b) => (a.kind === 'self') - (b.kind === 'self') || b.refreshers - a.refreshers || cmp(a.name, b.name));
+      return { key: o.key, name: o.name, groups, refreshers: groups.reduce((n, g) => n + g.refreshers, 0),
+               students: groups.reduce((n, g) => n + g.students.length, 0) };
+    }).sort((a, b) => (a.key === '') - (b.key === '') || b.refreshers - a.refreshers || cmp(a.name, b.name));
+    return { orgs: out, totals: { refreshers: out.reduce((n, o) => n + o.refreshers, 0),
+      students: out.reduce((n, o) => n + o.students, 0), orgs: out.filter((o) => o.key).length } };
+  }
+
   // Card view filters: rows that don't match are hidden; a student left with none is hidden.
   // Badges such as "Due for both" keep describing all of the student's refreshers.
   function filterGroups(groups, f = {}, todayIso) {
@@ -1024,7 +1127,7 @@ const RC = (() => {
   };
 
   return { PROFILE_URL, profileUrl, esc, sydneyToday, cleanCode, authLinkError, signInError, fmtMonth, fmtDate, fmtDateTime, dueLabel, sortQueue, filterCards,
-           queueCards, assignedCards, myCards, heldCards, noLogCards, finishedCards, callbackCounts, callbackDue, skippedNotice, staleBanner, OUTCOMES, STATUS_BADGE, outcomeLabel, isOpen, groupLines, dueForLabel, CARD_SECTIONS, sectionOf, keepRows, splitSections,
+           queueCards, assignedCards, myCards, heldCards, noLogCards, finishedCards, callbackCounts, callbackDue, skippedNotice, staleBanner, OUTCOMES, STATUS_BADGE, outcomeLabel, isOpen, groupLines, dueForLabel, CARD_SECTIONS, sectionOf, keepRows, splitSections, LOOKAHEAD_MONTHS, addMonths, comingUpMonths, comingUp,
            filterGroups, sortGroups, cardSummary, emailTable,
            buildOutcomes, validateCallLog, logWording, SEGMENTS, cohortChart, kpis, periodStart, fmtRate, withHeld,
            weekStarts, weeklySeries, personTiles, teamComparison, teamTotals, sortCards, nextSort, callbackList, fmtWeekday, pageOf,
@@ -1080,6 +1183,7 @@ function showPage(id) {
   document.querySelectorAll('.nav-item').forEach((n) => n.classList.toggle('active', n.dataset.nav === id));
   if (id === 'queue') renderQueue();
   if (id === 'mine') renderMine();
+  if (id === 'coming') renderComing();
   if (id === 'dashboard' && typeof renderDashboard === 'function') renderDashboard();
   if (id === 'people' && typeof renderPeople === 'function') renderPeople();
   if (id === 'admin' && typeof renderAdmin === 'function') renderAdmin();
@@ -1144,6 +1248,79 @@ function updateMineCount() {
   const n = S.cards.filter((c) => c.open_lines > 0 && RC.callbackDue(c, S.me.id, today())).length;
   $('mine-count').textContent = n;
   $('mine-count').classList.toggle('hidden', n === 0);
+}
+
+// ---------- coming up ----------
+// Open refreshers due from this month on, loaded when the page opens; filters redraw without reloading.
+const COMING = { month: null, type: '', status: '', queue: false, search: '', lines: null, students: null, ticket: 0 };
+async function renderComing() {
+  const ticket = ++COMING.ticket;
+  if (!COMING.lines) $('coming-body').innerHTML = '<div class="loading">Loading…</div>';
+  const from = `${today().slice(0, 7)}-01`;
+  let rows;
+  try {
+    [rows] = await Promise.all([
+      fetchAll('lines', 'id, contact_id, refresher_type, last_done, due_date, status, outcome, tentative, in_window, students(full_name, org_name, card_key)',
+        (q) => q.in('status', ['not_called', 'pending']).eq('in_window', true).gte('due_date', from).order('id')),
+      loadCards(),
+    ]);
+  } catch (e) {
+    if (ticket === COMING.ticket) $('coming-body').innerHTML = errorBanner(friendlyError(e));
+    return;
+  }
+  if (ticket !== COMING.ticket) return;
+  COMING.lines = rows;
+  COMING.students = [...new Map(rows.map((l) => [l.contact_id, { contact_id: l.contact_id, ...(l.students || {}) }])).values()];
+  drawComing();
+}
+function comingHolder(card) {
+  if (!card) return '';
+  const who = card.claimed_by ? (card.claimed_by === S.me.id ? '🙋 Taken by you' : `🔒 Taken by ${esc(staffName(card.claimed_by))}`) : '📞 In the queue';
+  return `<span class="cu-holder">${who}</span> <button class="link-btn" data-act="open" data-key="${esc(card.card_key)}">Open card →</button>`;
+}
+function drawComing() {
+  if (!COMING.lines || S.page !== 'coming') return;
+  const t = today();
+  const months = RC.comingUpMonths(COMING.lines, t);
+  if (!COMING.month || (COMING.month !== 'all' && !months.some((m) => m.month === COMING.month))) COMING.month = months[0].month;
+  const total = months.reduce((n, m) => n + m.count, 0);
+  $('coming-months').innerHTML = pills('cu-month',
+    [...months.map((m) => [m.month, `${m.label}${m.note ? `, ${m.note}` : ''} · ${m.count}`]), ['all', `All coming up · ${total}`]], COMING.month);
+  $('coming-filters').innerHTML = `${pills('cu-type', [['Confined Space', 'Confined space'], ['Heights', 'Heights'], ['HSR', 'HSR']], COMING.type)}
+    <span style="width:8px"></span>${pills('cu-status', [['not_called', 'Not called'], ['pending', '🟡 Pending']], COMING.status)}
+    <span style="width:8px"></span><button class="pill ${COMING.queue ? 'active' : ''}" data-act="cu-queue">📞 Nobody has it yet</button>`;
+  const filtered = !!(COMING.type || COMING.status || COMING.queue || COMING.search.trim());
+  $('cu-clear').classList.toggle('hidden', !filtered);
+  const r = RC.comingUp(COMING.lines, COMING.students, S.cards,
+    { month: COMING.month, type: COMING.type, status: COMING.status, queue: COMING.queue, search: COMING.search }, t);
+  const n = (k, word) => `${k} ${word}${k === 1 ? '' : 's'}`;
+  $('coming-total').textContent = `${n(r.totals.refreshers, 'refresher')} · ${n(r.totals.students, 'student')} · ${n(r.totals.orgs, 'organisation')}`;
+  if (!r.orgs.length) {
+    $('coming-body').innerHTML = emptyState('📅', filtered ? 'Nobody matches these filters.' : 'No open refreshers fall due in this month.');
+    return;
+  }
+  const studentRows = (s, self) => s.rows.map((l, i) => {
+    const due = RC.dueLabel(l.due_date, t);
+    const [badgeClass, badgeText] = RC.STATUS_BADGE[l.status] || ['badge-neutral', l.status];
+    const last = l.outcome && l.status !== 'not_called' ? `<span class="line-hint">${esc(RC.outcomeLabel(l.outcome))}</span>` : '';
+    const tent = l.tentative ? '<span class="line-hint">🟡 tentative booking</span>' : '';
+    const span = `rowspan="${s.rows.length}"`;
+    return `<tr>${i === 0 ? `<td class="cu-student" ${span}><a href="${esc(RC.profileUrl(s.contact_id))}" target="_blank" rel="noopener" class="cell-name">${esc(s.full_name)} →</a></td>` : ''}
+      <td>${esc(l.refresher_type)}${tent}</td><td>${esc(RC.fmtMonth(l.last_done))}</td>
+      <td><span class="badge ${due.overdue ? 'badge-danger' : 'badge-neutral'}">${esc(due.text)}</span></td>
+      <td><span class="badge ${badgeClass}">${esc(badgeText)}</span>${last}</td>
+      ${i === 0 ? `<td class="cu-card" ${span}>${self ? comingHolder(s.card) : ''}</td>` : ''}</tr>`;
+  }).join('');
+  $('coming-body').innerHTML = r.orgs.map((o) => `<div class="card cu-org">
+      <div class="cu-org-head"><div class="cu-org-name">${esc(o.name)}</div><div class="cu-org-meta">${n(o.students, 'student')} · ${n(o.refreshers, 'refresher')}</div></div>
+      ${o.groups.map((g) => `<div class="cu-group">
+        <div class="cu-group-head"><span class="cu-group-name">${g.kind === 'self' ? '👤 Books themselves' : `${g.kind === 'organisation' ? '🏢' : '📋'} ${esc(g.name)}`}</span>
+          ${g.card ? comingHolder(g.card) : ''}</div>
+        <div class="table-scroll"><table class="table cu-table">
+          <colgroup><col style="width:24%"><col style="width:14%"><col style="width:10%"><col style="width:19%"><col style="width:15%"><col style="width:18%"></colgroup>
+          ${g.students.map((s) => `<tbody class="student-block${s.rows.length > 1 ? ' multi' : ''}">${studentRows(s, g.kind === 'self')}</tbody>`).join('')}
+        </table></div></div>`).join('')}
+    </div>`).join('');
 }
 
 // ---------- queue ----------
@@ -2198,6 +2375,11 @@ document.addEventListener('click', (e) => {
     case 'queue-sort': S.queueSort = RC.nextSort(S.queueSort, btn.dataset.sort); S.queuePage = 0; renderQueue(); break;
     case 'queue-clear': clearQueueFilters(); break;
     case 'mine-page': S.minePage = Math.max(0, +btn.dataset.page); renderMine(); break;
+    case 'cu-month': COMING.month = btn.dataset.value; drawComing(); break;
+    case 'cu-type': COMING.type = COMING.type === btn.dataset.value ? '' : btn.dataset.value; drawComing(); break;
+    case 'cu-status': COMING.status = COMING.status === btn.dataset.value ? '' : btn.dataset.value; drawComing(); break;
+    case 'cu-queue': COMING.queue = !COMING.queue; drawComing(); break;
+    case 'cu-clear': Object.assign(COMING, { type: '', status: '', queue: false, search: '' }); $('cu-search').value = ''; drawComing(); break;
     case 'mine-view': S.mineView = ['nolog', 'finished'].includes(btn.dataset.value) ? btn.dataset.value : 'open'; S.minePage = 0; renderMine(); break;
     case 'mine-callbacks-toggle':
       S.callbacksCollapsed = !S.callbacksCollapsed;
@@ -2222,6 +2404,7 @@ $('m-kind').addEventListener('change', (e) => { S.mineFilters.kind = e.target.va
 $('mine-who').addEventListener('change', (e) => { S.mineWho = e.target.value; S.minePage = 0; renderMine(); });
 $('queue-who').addEventListener('change', (e) => { S.queueWho = e.target.value; S.queuePage = 0; renderQueue(); });
 $('m-search').addEventListener('input', (e) => { S.mineFilters.search = e.target.value; S.minePage = 0; renderMine(); });
+$('cu-search').addEventListener('input', (e) => { COMING.search = e.target.value; drawComing(); });
 $('signin-form').addEventListener('submit', sendCode);
 $('code-form').addEventListener('submit', verifyCode);
 

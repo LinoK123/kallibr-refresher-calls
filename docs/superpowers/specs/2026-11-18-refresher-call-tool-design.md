@@ -155,6 +155,7 @@ Every night, for each line that is not already won, the push looks for a real bo
 - **Auto-release:** a claimed card with no activity for 14 days and no future call-back date returns to the queue. A card a manager assigned waits 28 days instead. What counts is how the current holder got it last, so an assigned card that was released and then taken is back on 14. *(Owner's request, 18 Nov 2026: migration 0006.)*
 - **Managers** can assign or reassign any card to a named staff member.
 - **My cards:** the staff member's claimed cards, with call-backs due today or earlier at the top.
+- **Coming up** *(added 14 Dec 2026, owner's request)*: open refreshers by the month they fall due, from this month to the end of the 4-month look-ahead, grouped by organisation then booker card, with type, status, Nobody-has-it-yet and search filters. Look only. See `2026-12-14-coming-up-page-design.md`.
 
 ### 5.7 Card view
 
